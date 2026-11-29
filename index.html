@@ -24096,6 +24096,24 @@ function PageFixCost({user}){
    거래처 진행 상황 · 연구 개발 · 공장 개선 사항은 직접 입력(지난 회의 내용을 이어받아 수정),
    매출액은 본사(171542)/이천공장(600860) 올해 월별 매출을 자동으로 채운다.
    저장: 스토리지 meeting/<id>.json (회의마다 독립 파일) */
+/* 주간 회의 자료용: 홈 '영업 진행 현황'/'이슈 사항'을 회의 표 줄로 정리 (홈 카드와 같은 순서) — 2026-11-30
+   끝난 건(종료·해결)은 최근 14일 안에 끝난 것만 넣는다 */
+async function bnfLogSnapshot(type){
+  const cfg=bnfLogCfg(type);
+  const{data,error}=await sbClient.from('app_state').select('v:state_data->'+cfg.key+',o:state_data->'+cfg.ordKey).eq('id',1).maybeSingle();
+  if(error)throw error;
+  const groups=salesGroup(Array.isArray(data&&data.v)?data.v:[]);
+  const order=Array.isArray(data&&data.o)?data.o.map(String):[];
+  const idx=new Map(order.map((k,i)=>[k,i]));
+  const rows=groups.filter(g=>!idx.has(g.key)).concat(groups.filter(g=>idx.has(g.key)).sort((a,b)=>idx.get(a.key)-idx.get(b.key)));
+  const cut=Date.now()-14*864e5;
+  return rows.filter(g=>!SALES_DONE.includes(g.stage)||new Date(g.last.at).getTime()>=cut).map(g=>{
+    const l=g.last||{};
+    const item=!cfg.titleMode&&l.item?'['+l.item+'] ':'';
+    return{name:g.cust,stage:g.stage||'',status:item+String(l.body||'').replace(/\s*\n\s*/g,' / '),
+      next:g.nextDate?(salesFmtDay(g.nextDate)+(g.nextTodo?' '+g.nextTodo:'')):''};
+  });
+}
 function PageMeeting({user}){
   const nf=n=>Math.round(+n||0).toLocaleString('ko-KR');
   const dowLabel=(ds)=>{const d=new Date(String(ds||'')+'T00:00:00');return isNaN(d.getTime())?'':' ('+['일','월','화','수','목','금','토'][d.getDay()]+')';};
@@ -24106,6 +24124,7 @@ function PageMeeting({user}){
   const blankDoc=()=>({id:'m'+Date.now().toString(36),date:today2(),
     clients:[{name:'',status:''},{name:'',status:''},{name:'',status:''}],
     current:[{name:'',status:''}],
+    sales:[],issues:[],
     rnd:[{name:'',status:''}],
     improve:[{k:'',c:'',note:''}]});
   const[doc,setDoc]=useState(blankDoc);
@@ -24137,8 +24156,8 @@ function PageMeeting({user}){
   useEffect(()=>{loadList(true);},[]);
   const up=(k,v)=>setDoc(p=>({...p,[k]:v}));
   const upRow=(sec,i,k,v)=>setDoc(p=>({...p,[sec]:p[sec].map((r,j)=>j===i?{...r,[k]:v}:r)}));
-  const addRow=(sec,row)=>setDoc(p=>({...p,[sec]:[...p[sec],row]}));
-  const delRow=(sec,i)=>setDoc(p=>({...p,[sec]:p[sec].filter((_,j)=>j!==i)}));
+  const addRow=(sec,row)=>setDoc(p=>({...p,[sec]:[...(p[sec]||[]),row]}));
+  const delRow=(sec,i)=>setDoc(p=>({...p,[sec]:(p[sec]||[]).filter((_,j)=>j!==i)}));
   const save=async(auto)=>{
     if(!auto)setSt('저장 중...');
     try{
@@ -24157,16 +24176,30 @@ function PageMeeting({user}){
   useEffect(()=>{
     if(list===null)return;                 /* 지난 회의 불러오기 전엔 저장 안 함 */
     if(!autoReady.current){autoReady.current=true;return;}  /* 첫 세팅(최근 회의 열기)은 건너뜀 */
-    const hasContent=doc.clients.some(r=>r.name||r.status)||(doc.current||[]).some(r=>r.name||r.status)||doc.rnd.some(r=>r.name||r.status)||doc.improve.some(r=>r.k||r.c||r.note);
+    const hasContent=doc.clients.some(r=>r.name||r.status)||(doc.current||[]).some(r=>r.name||r.status)||(doc.sales||[]).some(r=>r.name||r.status)||(doc.issues||[]).some(r=>r.name||r.status)||doc.rnd.some(r=>r.name||r.status)||doc.improve.some(r=>r.k||r.c||r.note);
     if(!hasContent)return;
     if(autoT.current)clearTimeout(autoT.current);
     autoT.current=setTimeout(()=>save(true),1500);
     return()=>{if(autoT.current)clearTimeout(autoT.current);};
   },[doc,list===null]);
+  /* 영업 진행 현황 / 이슈 사항 → 홈 카드 최신 내용으로 표를 다시 채움 */
+  const[pulling,setPulling]=useState('');
+  const pullLog=async(type)=>{
+    const sec=type==='sales'?'sales':'issues';
+    const has=(doc[sec]||[]).some(r=>r.name||r.status);
+    if(has&&!confirm((type==='sales'?'영업 진행 현황':'이슈 사항')+' 표를 홈 카드의 최신 내용으로 바꿀까요?\n(이 표에서 직접 고친 내용은 덮어씁니다)'))return;
+    setPulling(type);
+    try{
+      const rows=await bnfLogSnapshot(type);
+      setDoc(p=>({...p,[sec]:rows,[sec+'At']:now2()}));
+      setSt((type==='sales'?'영업 진행 현황':'이슈 사항')+' '+rows.length+'건 업데이트됨');
+    }catch(e){alert('불러오지 못했습니다: '+((e&&e.message)||e));}
+    setPulling('');
+  };
   const newFromLast=()=>{
     const last=(list&&list[0])||null;
     const b=blankDoc();
-    setDoc(last?{...b,clients:(last.clients||b.clients).map(x=>({...x})),current:(last.current||b.current).map(x=>({...x})),rnd:(last.rnd||b.rnd).map(x=>({...x})),improve:(last.improve||b.improve).map(x=>({...x}))}:b);
+    setDoc(last?{...b,clients:(last.clients||b.clients).map(x=>({...x})),current:(last.current||b.current).map(x=>({...x})),sales:(last.sales||[]).map(x=>({...x})),issues:(last.issues||[]).map(x=>({...x})),salesAt:last.salesAt||'',issuesAt:last.issuesAt||'',rnd:(last.rnd||b.rnd).map(x=>({...x})),improve:(last.improve||b.improve).map(x=>({...x}))}:b);
     setSt('');
   };
   const delDoc=async(x)=>{
@@ -24242,8 +24275,33 @@ function PageMeeting({user}){
     R('div',{ref:docRef,style:{width:860,background:'#fff',border:'1.5px solid #222',padding:0,fontSize:12.5}},
       R('table',null,R('tbody',null,
         R('tr',null,R('td',{style:{...hdS,fontSize:14,padding:'8px'}},dateKo(doc.date)+' 회의 자료')))),
+      /* 영업 진행 현황 · 이슈 사항 — [업데이트하기]로 홈 카드 최신 내용을 가져옴, 가져온 뒤 직접 수정 가능 */
+      ...[['sales','영업 진행 현황','거래처명'],['issues','이슈 사항','제목']].map(([sec,ttl,nameHd])=>{
+        const rows=doc[sec]||[];
+        const type=sec==='sales'?'sales':'issue';
+        const blank=()=>({name:'',stage:'',status:'',next:''});
+        const nv=(i,k)=>({sec,i,k,len:rows.length,blank});
+        return R(React.Fragment,{key:sec},
+          R('table',{style:{marginTop:10}},
+            R('colgroup',null,R('col',{style:{width:150}}),R('col',{style:{width:78}}),R('col',null),R('col',{style:{width:150}})),
+            R('tbody',null,
+              R('tr',null,R('td',{style:{...hdS,position:'relative'},colSpan:4},ttl,
+                R('span',{className:'no-print',style:{position:'absolute',right:6,top:'50%',transform:'translateY(-50%)',display:'flex',alignItems:'center',gap:6}},
+                  doc[sec+'At']&&R('span',{style:{fontSize:10.5,fontWeight:500,color:'#6B6B6B'}},salesFmtAt(doc[sec+'At'])+' 기준'),
+                  R('button',{onClick:()=>pullLog(type),disabled:!!pulling,title:'홈 화면 '+ttl+' 카드의 최신 내용으로 채웁니다',
+                    style:{border:'1px solid #C9C2BA',background:'#fff',borderRadius:6,padding:'3px 9px',fontSize:11.5,fontWeight:700,cursor:pulling?'default':'pointer',fontFamily:'inherit',color:'#2A211B'}},
+                    pulling===type?'불러오는 중…':'↻ 업데이트하기')))),
+              R('tr',null,R('td',{style:hdS},nameHd),R('td',{style:hdS},'단계'),R('td',{style:hdS},'진행 상황'),R('td',{style:hdS},'다음 일정')),
+              rows.length===0&&R('tr',null,R('td',{style:{...tdS,textAlign:'center',color:'#9A9088',padding:'10px'},colSpan:4},'[업데이트하기]를 누르면 홈 화면 '+ttl+' 내용이 정리되어 들어옵니다')),
+              ...rows.map((r,i)=>R('tr',{key:i},
+                R('td',{style:{...tdS,position:'relative'}},inp(r.name,v=>upRow(sec,i,'name',v),'','',nv(i,'name')),delBtn(()=>delRow(sec,i))),
+                R('td',{style:{...tdS,textAlign:'center'}},inp(r.stage,v=>upRow(sec,i,'stage',v),'',{textAlign:'center'},nv(i,'stage'))),
+                R('td',{style:tdS},inp(r.status,v=>upRow(sec,i,'status',v),'','',nv(i,'status'))),
+                R('td',{style:tdS},inp(r.next,v=>upRow(sec,i,'next',v),'','',nv(i,'next'))))))),
+          addBtn(()=>addRow(sec,blank())));
+      }),
       /* 거래처 진행 상황 */
-      R('table',{style:{marginTop:10}},
+      R('table',null,
         R('colgroup',null,R('col',{style:{width:170}}),R('col',null)),
         R('tbody',null,
           R('tr',null,R('td',{style:hdS},'거래처명'),R('td',{style:hdS},'진행 상황')),
