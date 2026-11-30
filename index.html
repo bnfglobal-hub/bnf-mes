@@ -21727,6 +21727,7 @@ const DEFAULT_NAV_SECTIONS=[
     {id:'prod',l:'생산계획',ic:'⚙'},
     {id:'sched',l:'생산 스케줄',ic:'📅'},
     {id:'safety',l:'안전관리',ic:'🦺'},
+    {id:'gate',l:'정문 자바라',ic:'🚧'},
     {id:'shipsort',l:'출고 계획',ic:'📦'},
     {id:'crm',l:'거래처 CRM',ic:'🤝'},
     {id:'dart',l:'거래처 정보 조회',ic:'🔍',adminOnly:true},
@@ -22069,7 +22070,8 @@ const NAV_NEW_ITEMS=[
   {sec:{t:'dept_ga',m:'경영지원'},item:{id:'ga_ilgye',l:'일계표',ic:'🧾'}},
   {sec:{t:'dept_ga',m:'경영지원'},item:{id:'ga_ledger',l:'거래처원장',ic:'📒'}},
   {sec:{t:'admin',m:'관리자'},item:{id:'webana',l:'홈페이지 방문 분석',ic:'🌐'}},
-  {sec:{t:'admin',m:'관리자'},item:{id:'fixcost',l:'고정비',ic:'🏭'}}
+  {sec:{t:'admin',m:'관리자'},item:{id:'fixcost',l:'고정비',ic:'🏭'}},
+  {sec:{t:'factory',m:'이천공장'},item:{id:'gate',l:'정문 자바라',ic:'🚧'}}
 ];
 function ensureNavItems(arr){
   if(!Array.isArray(arr))return arr;
@@ -23983,6 +23985,332 @@ function FixNumIn({v,on,w,ph}){
     onChange:e=>{const s=e.target.value.replace(/[^0-9.]/g,'');on(s===''?'':+s);},
     style:{width:w||'100%',textAlign:'right',border:'1px solid var(--bd,#E5E7EB)',borderRadius:6,padding:'5px 7px',font:'inherit',background:'var(--bg2,#fff)'}});
 }
+/* ══ 정문 자바라 원격 개폐 (2026-11-30) ══
+   - 명령은 Supabase gate_* 함수로만 오간다(테이블 직접 접근 불가). 정문 옆 ESP32가 1~2초마다 명령을 받아 리모컨 버튼을 대신 누른다.
+   - 이 기기 등록 → 관리자 PIN 승인 후에만 조작 가능. 기기 토큰은 이 기기 localStorage에만 있다.
+   - localhost 미리보기는 'demo' 게이트(시험용, 실제 문 안 움직임, 관리자 PIN 0000). */
+const GATE_ID=/^(localhost|127\.0\.0\.1)$/.test(location.hostname)?'demo':'main';
+const GATE_TOK_KEY='bnf_gate_tok_'+GATE_ID;
+const GATE_CMD_L={open:'열림',stop:'정지',close:'닫힘'};
+const GATE_SRC_L={app:'버튼',gps:'근접(GPS)',shortcut:'휴대폰 자동화',ble:'키링(BLE)'};
+function gateNewTok(){const a=new Uint8Array(24);crypto.getRandomValues(a);return Array.from(a,b=>b.toString(16).padStart(2,'0')).join('');}
+function gateDist(a1,o1,a2,o2){const r=x=>x*Math.PI/180;const h=Math.sin(r(a2-a1)/2)**2+Math.cos(r(a1))*Math.cos(r(a2))*Math.sin(r(o2-o1)/2)**2;return Math.round(2*6371000*Math.asin(Math.sqrt(h)));}
+function gateTime(t){try{return new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});}catch(e){return '';}}
+function gateCopy(txt){try{navigator.clipboard.writeText(txt);alert('복사했습니다');}catch(e){prompt('복사하세요',txt);}}
+function PageGate({user}){
+  const isAdmin=['superadmin','admin'].includes(user&&user.role);
+  const[tok,setTok]=useState(()=>{try{return localStorage.getItem(GATE_TOK_KEY)||'';}catch(e){return '';}});
+  const[st,setSt]=useState(null);
+  const[err,setErr]=useState('');
+  const[busy,setBusy]=useState('');
+  const[flash,setFlash]=useState(null);
+  const[devName,setDevName]=useState(()=>((user&&user.name)||'')+' '+(/iPhone|iPad|Android/i.test(navigator.userAgent)?'휴대폰':'PC'));
+  const[gpsOn,setGpsOn]=useState(()=>{try{return localStorage.getItem('bnf_gate_gps_'+GATE_ID)==='1';}catch(e){return false;}});
+  const[pos,setPos]=useState(null);
+  const[gpsMsg,setGpsMsg]=useState('');
+  const[showSc,setShowSc]=useState(false);
+  const[showAdm,setShowAdm]=useState(false);
+  const[camT,setCamT]=useState(0);
+  const insideRef=useRef(null);
+  const cfgRef=useRef(null);
+  const sendRef=useRef(null);
+  const load=async()=>{
+    if(!tok){setSt({state:'none'});return;}
+    try{
+      const{data,error}=await sbClient.rpc('gate_status',{p_gate:GATE_ID,p_token:tok});
+      if(error)throw error;
+      setErr('');setSt(data);
+    }catch(e){setErr('서버 연결 실패: '+(e.message||e));}
+  };
+  useEffect(()=>{load();const t=setInterval(load,4000);return()=>clearInterval(t);},[tok]);
+  const cfg=(st&&st.cfg)||{};
+  cfgRef.current=cfg;
+  const send=async(cmd,src,p)=>{
+    if((src||'app')==='app'&&cmd==='close'&&!confirm('문 앞에 사람·차량이 없는지 확인했나요?\n닫힘을 보냅니다.'))return null;
+    setBusy(cmd);
+    let res=null;
+    try{
+      const{data,error}=await sbClient.rpc('gate_cmd',{p_gate:GATE_ID,p_token:tok,p_cmd:cmd,p_src:src||'app',p_lat:p?p.lat:null,p_lng:p?p.lng:null});
+      if(error)throw error;
+      res=data;
+      if(data&&data.ok){
+        setFlash({id:data.id,cmd,at:Date.now()});
+        [1200,2500,4000,6500,10000,15000,22000].forEach(ms=>setTimeout(load,ms));
+      }
+    }catch(e){if((src||'app')==='app')alert('보내기 실패: '+(e.message||e));else setGpsMsg('자동 열림 실패: '+(e.message||e));}
+    setBusy('');
+    return res;
+  };
+  sendRef.current=send;
+  /* 근접 자동 열림 — 이 화면이 켜져 있는 동안만. 반경 밖에 있다가 안으로 "들어올 때" 한 번만 연다 */
+  useEffect(()=>{
+    if(!gpsOn||!tok||!(st&&st.state==='active'))return;
+    if(!navigator.geolocation){setGpsMsg('이 기기는 위치 기능을 지원하지 않습니다');return;}
+    insideRef.current=null;
+    const id=navigator.geolocation.watchPosition(p=>{
+      const c={lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy||0)};
+      const g=cfgRef.current||{};
+      if(g.lat==null){setPos({...c,d:null});setGpsMsg('관리자가 아직 정문 위치를 저장하지 않았습니다');return;}
+      const d=gateDist(c.lat,c.lng,g.lat,g.lng);
+      setPos({...c,d});
+      if(c.acc>150){setGpsMsg('위치 정확도가 낮습니다(±'+c.acc+'m) — 대기 중');return;}
+      const r=+g.radius_m||50;
+      if(d<=r){
+        if(insideRef.current===false){
+          setGpsMsg('정문 '+d+'m 이내 도착 — 열림 보내는 중…');
+          sendRef.current('open','gps',c).then(res=>{
+            if(!res)return;
+            const why={off:'관리자가 자동 열림을 꺼 두었습니다',hours:'자동 열림 시간이 아닙니다',far:'반경 밖으로 판정됨',cooldown:'방금 열렸습니다(재열림 대기)'};
+            setGpsMsg(res.ok?'✓ 도착해서 열림을 보냈습니다':'열지 않음: '+(why[res.reason]||res.reason));
+          });
+        }else if(insideRef.current===null)setGpsMsg('이미 반경 안에 있습니다 — 밖에 나갔다 들어오면 자동으로 열립니다');
+        insideRef.current=true;
+      }else if(d>r+Math.max(20,r*0.3)){
+        insideRef.current=false;
+        setGpsMsg('대기 중 — 정문까지 '+d+'m (반경 '+r+'m 안에 들어오면 열림)');
+      }
+    },e=>setGpsMsg(e.code===1?'위치 권한이 거부됐습니다. 브라우저 설정에서 위치를 허용해 주세요':'위치를 가져오지 못했습니다'),
+    {enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+    return()=>navigator.geolocation.clearWatch(id);
+  },[gpsOn,tok,st&&st.state]);
+  useEffect(()=>{if(!cfg.cam_url)return;const t=setInterval(()=>setCamT(Date.now()),2000);return()=>clearInterval(t);},[cfg.cam_url]);
+  const toggleGps=v=>{setGpsOn(v);try{localStorage.setItem('bnf_gate_gps_'+GATE_ID,v?'1':'0');}catch(e){}if(!v){setGpsMsg('');setPos(null);}};
+  const register=async()=>{
+    if(!devName.trim()){alert('기기 이름을 입력하세요');return;}
+    const t=gateNewTok();
+    setBusy('reg');
+    try{
+      const{error}=await sbClient.rpc('gate_register',{p_gate:GATE_ID,p_token:t,p_name:devName.trim(),p_owner:(user&&user.name)||''});
+      if(error)throw error;
+      localStorage.setItem(GATE_TOK_KEY,t);setTok(t);
+    }catch(e){alert('등록 실패: '+(e.message||e));}
+    setBusy('');
+  };
+  const resetDev=()=>{if(!confirm('이 기기 등록을 지우고 다시 등록할까요?'))return;try{localStorage.removeItem(GATE_TOK_KEY);}catch(e){}setTok('');setSt({state:'none'});};
+
+  const card=(kids,extra)=>R('div',{className:'card',style:Object.assign({padding:'14px 16px',marginTop:12},extra||{})},...kids);
+  const hdr=R('div',{className:'pg-hdr',style:{flexWrap:'wrap',gap:8}},
+    R('div',null,
+      R('div',{className:'pg-title'},'🚧 정문 자바라'),
+      R('div',{style:{fontSize:11,color:'var(--tm)',marginTop:2}},'휴대폰으로 정문 열기·정지·닫기 · 근처에 오면 자동 열림'+(GATE_ID==='demo'?' · 시험 모드(실제 문 안 움직임)':''))));
+  const admBox=isAdmin?R('div',{style:{marginTop:16}},
+    R('button',{className:'btn bw btn-sm',onClick:()=>setShowAdm(!showAdm)},showAdm?'▲ 관리자 설정 닫기':'⚙ 관리자 설정 (기기 승인·자동 열림·키링)'),
+    showAdm?R(GateAdmin,{onChange:load}):null):null;
+
+  if(!st)return R('div',{className:'pg fa'},hdr,R('div',{style:{padding:40,textAlign:'center',color:'var(--tm)'}},err||'불러오는 중…'));
+  if(st.state!=='active'){
+    const pend=st.state==='pending',rev=st.state==='revoked';
+    return R('div',{className:'pg fa',style:{maxWidth:560}},hdr,
+      card([
+        R('div',{style:{fontSize:15,fontWeight:700}},pend?'⏳ 관리자 승인 대기 중':rev?'⛔ 사용이 해제된 기기입니다':'이 기기를 등록하세요'),
+        R('div',{style:{fontSize:13,color:'var(--tm)',marginTop:6,lineHeight:1.6}},
+          pend?'등록 요청을 보냈습니다. 관리자가 "'+(st.name||'')+'"을(를) 승인하면 바로 사용할 수 있습니다.'
+          :rev?'관리자에게 문의하세요. 다시 등록하려면 아래 [다시 등록]을 누르세요.'
+          :'정문은 등록·승인된 기기에서만 열 수 있습니다. 휴대폰마다 한 번씩 등록하면 됩니다.'),
+        (!pend&&!rev)?R('div',{style:{display:'flex',gap:8,marginTop:12}},
+          R('input',{value:devName,onChange:e=>setDevName(e.target.value),placeholder:'기기 이름 (예: 홍길동 휴대폰)',maxLength:40,
+            style:{flex:1,border:'1px solid var(--bd,#E5E7EB)',borderRadius:8,padding:'9px 10px',font:'inherit'}}),
+          R('button',{className:'btn bp',disabled:busy==='reg',onClick:register},busy==='reg'?'요청 중…':'등록 요청')):null,
+        (pend||rev)?R('div',{style:{display:'flex',gap:8,marginTop:12}},
+          R('button',{className:'btn bw btn-sm',onClick:load},'↻ 다시 확인'),
+          R('button',{className:'btn bw btn-sm',onClick:resetDev},'다시 등록')):null,
+        err?R('div',{style:{color:'#DC2626',fontSize:12,marginTop:8}},err):null]),
+      admBox);
+  }
+
+  const seen=st.esp_seen?(new Date(st.now).getTime()-new Date(st.esp_seen).getTime())/1000:null;
+  const online=seen!=null&&seen<15;
+  const logs=st.logs||[];
+  const fl=flash&&logs.find(l=>l.id===flash.id);
+  const flAge=flash?(Date.now()-flash.at)/1000:0;
+  let flMsg=null;
+  if(flash&&flAge<40){
+    const s=fl?fl.state:'queued';
+    flMsg=s==='sent'||s==='done'?['✓ '+GATE_CMD_L[flash.cmd]+' 실행됨','#047857','#ECFDF5']
+      :s==='expired'||(s==='queued'&&flAge>21)?['⚠ 컨트롤러가 응답하지 않아 '+GATE_CMD_L[flash.cmd]+' 명령을 취소했습니다','#B45309','#FFFBEB']
+      :['… '+GATE_CMD_L[flash.cmd]+' 명령 전달 중','#1D4ED8','#EFF6FF'];
+  }
+  const bigBtn=(cmd,bg,fg)=>R('button',{onClick:()=>send(cmd,'app'),disabled:!!busy,
+    style:{width:'100%',padding:'22px 0',border:'none',borderRadius:16,background:bg,color:fg,fontSize:26,fontWeight:800,letterSpacing:4,
+      cursor:busy?'wait':'pointer',opacity:busy&&busy!==cmd?0.55:1,boxShadow:'0 2px 0 rgba(0,0,0,.08)'}},busy===cmd?'보내는 중…':GATE_CMD_L[cmd]);
+  const isImg=/\.(jpe?g|png|gif|webp)(\?|$)|snapshot|snap\.|image/i.test(cfg.cam_url||'');
+  const scUrl=SB_URL+'/rest/v1/rpc/gate_cmd';
+  const scBody=JSON.stringify({p_gate:GATE_ID,p_token:tok,p_cmd:'open',p_src:'shortcut'});
+  const hourTxt=(cfg.hour_from!=null)?(cfg.hour_from+'시~'+cfg.hour_to+'시'):'';
+  return R('div',{className:'pg fa',style:{maxWidth:620}},hdr,
+    R('div',{style:{display:'flex',alignItems:'center',gap:8,fontSize:12.5,marginTop:4,flexWrap:'wrap'}},
+      R('span',{style:{display:'inline-flex',alignItems:'center',gap:6,padding:'4px 10px',borderRadius:999,
+        background:online?'#ECFDF5':'#FEF2F2',color:online?'#047857':'#B91C1C',fontWeight:600}},
+        R('span',{style:{width:8,height:8,borderRadius:8,background:online?'#10B981':'#EF4444'}}),
+        online?'컨트롤러 연결됨':seen==null?'컨트롤러 미설치':'컨트롤러 끊김 · '+(seen<3600?Math.round(seen/60)+'분 전':Math.round(seen/3600)+'시간 전')),
+      R('span',{style:{color:'var(--tm)'}},'이 기기: '+(st.name||''))),
+    cfg.cam_url?card([
+      R('div',{style:{fontSize:13,fontWeight:700,marginBottom:8}},'📹 정문 카메라'),
+      isImg?R('img',{src:cfg.cam_url+(cfg.cam_url.indexOf('?')>=0?'&':'?')+'t='+camT,alt:'정문 카메라',style:{width:'100%',borderRadius:10,background:'#111',minHeight:120}})
+        :R('a',{href:cfg.cam_url,target:'_blank',rel:'noopener',className:'btn bw btn-sm'},'카메라 화면 열기 ↗')],{padding:'12px'}):null,
+    R('div',{style:{display:'grid',gap:12,marginTop:14}},
+      bigBtn('open','#2F80D1','#fff'),bigBtn('stop','#E5483B','#fff'),bigBtn('close','#F2C200','#1F2937')),
+    flMsg?R('div',{style:{marginTop:10,padding:'10px 12px',borderRadius:10,background:flMsg[2],color:flMsg[1],fontWeight:600,fontSize:14}},flMsg[0]):null,
+    err?R('div',{style:{color:'#DC2626',fontSize:12,marginTop:8}},err):null,
+    card([
+      R('div',{style:{display:'flex',alignItems:'center',gap:10}},
+        R('div',{style:{flex:1}},
+          R('div',{style:{fontSize:14,fontWeight:700}},'📍 근처에 오면 자동 열림'),
+          R('div',{style:{fontSize:12,color:'var(--tm)',marginTop:3,lineHeight:1.5}},
+            cfg.auto_gps?'정문 반경 '+cfg.radius_m+'m 안으로 들어오면 열림 · '+hourTxt+' · 열기만 하고 닫지는 않음':'관리자가 자동 열림을 꺼 두었습니다')),
+        R('label',{style:{display:'flex',alignItems:'center',gap:6,fontSize:13,cursor:'pointer',whiteSpace:'nowrap'}},
+          R('input',{type:'checkbox',checked:gpsOn,disabled:!cfg.auto_gps,onChange:e=>toggleGps(e.target.checked)}),'이 기기 사용')),
+      gpsOn?R('div',{style:{marginTop:10,padding:'9px 11px',borderRadius:8,background:'var(--bg3,#F9FAFB)',fontSize:12.5,lineHeight:1.6}},
+        gpsMsg||'위치 확인 중…',
+        pos&&pos.d!=null?R('div',{style:{color:'var(--tm)'}},'현재 정문까지 '+pos.d+'m · 위치 오차 ±'+pos.acc+'m'):null):null,
+      R('div',{style:{fontSize:11.5,color:'var(--tm)',marginTop:8,lineHeight:1.6}},
+        '※ 이 방식은 MES 화면이 켜져 있을 때만 동작합니다. 화면을 꺼 둔 채로도 쓰려면 아래 휴대폰 자동화나 키링(BLE)을 쓰세요.'),
+      R('button',{className:'btn bw btn-sm',style:{marginTop:8},onClick:()=>setShowSc(!showSc)},showSc?'▲ 닫기':'📱 화면 꺼진 상태에서도 자동 열림 설정 (아이폰 단축어 / 안드로이드)'),
+      showSc?R('div',{style:{marginTop:10,fontSize:12.5,lineHeight:1.7}},
+        R('div',{style:{fontWeight:700}},'아이폰 — 단축어 앱'),
+        R('ol',{style:{margin:'4px 0 10px 18px',padding:0}},
+          R('li',null,'단축어 → 자동화 → [+] → "도착" → 위치에 회사 정문 선택, 반경 조절(약 100m 권장) → "즉시 실행"'),
+          R('li',null,'동작 추가 → "URL 콘텐츠 가져오기" → 아래 URL 입력'),
+          R('li',null,'방법: POST · 헤더 2개(apikey, Content-Type) · 요청 본문: JSON 으로 아래 본문 항목 입력')),
+        R('div',{style:{fontWeight:700}},'안드로이드 — MacroDroid 앱(무료)'),
+        R('ol',{style:{margin:'4px 0 10px 18px',padding:0}},
+          R('li',null,'트리거: 위치 → 지오펜스 진입 → 회사 정문, 반경 100m'),
+          R('li',null,'액션: HTTP 요청 → POST, 아래 URL·헤더·본문(JSON) 입력')),
+        [['URL',scUrl],['헤더 apikey',SB_KEY],['헤더 Content-Type','application/json'],['본문(JSON)',scBody]].map(([k,v])=>
+          R('div',{key:k,style:{display:'flex',gap:6,alignItems:'center',marginTop:6}},
+            R('div',{style:{width:110,flexShrink:0,color:'var(--tm)'}},k),
+            R('code',{style:{flex:1,fontSize:11,background:'var(--bg3,#F3F4F6)',padding:'5px 7px',borderRadius:6,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},v),
+            R('button',{className:'btn bw btn-sm',onClick:()=>gateCopy(v)},'복사'))),
+        R('div',{style:{marginTop:8,color:'#B45309',fontSize:12}},'⚠ 본문에 들어 있는 기기 키는 이 기기 전용 열쇠입니다. 다른 사람에게 보내지 마세요. 휴대폰을 잃어버리면 관리자에게 해제를 요청하세요.')):null]),
+    card([
+      R('div',{style:{display:'flex',alignItems:'center',marginBottom:6}},
+        R('div',{style:{fontSize:14,fontWeight:700,flex:1}},'🕘 최근 기록'),
+        R('button',{className:'btn bw btn-sm',onClick:load},'↻')),
+      logs.length?R('div',{style:{overflowX:'auto'}},R('table',{style:{width:'100%',borderCollapse:'collapse',fontSize:12.5}},
+        R('tbody',null,...logs.map(l=>R('tr',{key:l.id,style:{borderTop:'1px solid var(--bd,#F1F1F1)'}},
+          R('td',{style:{padding:'6px 4px',whiteSpace:'nowrap',color:'var(--tm)'}},gateTime(l.at)),
+          R('td',{style:{padding:'6px 4px',fontWeight:700,color:l.cmd==='open'?'#2F80D1':l.cmd==='stop'?'#E5483B':'#B45309'}},GATE_CMD_L[l.cmd]||l.cmd),
+          R('td',{style:{padding:'6px 4px'}},l.who||''),
+          R('td',{style:{padding:'6px 4px',color:'var(--tm)'}},(GATE_SRC_L[l.src]||l.src)+(l.dist!=null?' · '+l.dist+'m':'')+(l.note?' · '+l.note:'')),
+          R('td',{style:{padding:'6px 4px',whiteSpace:'nowrap',color:l.state==='expired'||l.state==='skipped'?'#B45309':l.state==='queued'?'#1D4ED8':'#047857'}},
+            l.state==='queued'?'대기':l.state==='expired'?'응답 없음':l.state==='skipped'?'건너뜀':'실행'))))))
+        :R('div',{style:{fontSize:12.5,color:'var(--tm)'}},'아직 기록이 없습니다')]),
+    R('div',{style:{marginTop:10}},R('button',{className:'btn bw btn-sm',onClick:resetDev},'이 기기 등록 지우기')),
+    admBox);
+}
+function GateAdmin({onChange}){
+  const[pin,setPin]=useState(()=>{try{return sessionStorage.getItem('bnf_gate_pin_'+GATE_ID)||'';}catch(e){return '';}});
+  const[pinIn,setPinIn]=useState('');
+  const[d,setD]=useState(null);
+  const[f,setF]=useState(null);
+  const[msg,setMsg]=useState('');
+  const[busy,setBusy]=useState(false);
+  const[newKey,setNewKey]=useState('');
+  const call=async(act,arg,usePin)=>{
+    setBusy(true);setMsg('');
+    try{
+      const{data,error}=await sbClient.rpc('gate_admin',{p_gate:GATE_ID,p_pin:usePin||pin,p_act:act,p_arg:arg||{}});
+      if(error)throw error;
+      if(!data.ok){
+        if(data.reason==='pin'){try{sessionStorage.removeItem('bnf_gate_pin_'+GATE_ID);}catch(e){}setPin('');setD(null);setMsg('PIN이 맞지 않습니다 (5번 틀리면 10분 잠김)');}
+        setBusy(false);return null;
+      }
+      if(data.cfg){setD(data);setF(x=>x&&act!=='get'&&act!=='cfg'?x:Object.assign({},data.cfg));}
+      setBusy(false);onChange&&onChange();
+      return data;
+    }catch(e){setMsg('실패: '+(e.message||e));setBusy(false);return null;}
+  };
+  useEffect(()=>{if(pin)call('get');},[]);
+  const unlock=async()=>{const r=await call('get',{},pinIn);if(r){setPin(pinIn);try{sessionStorage.setItem('bnf_gate_pin_'+GATE_ID,pinIn);}catch(e){}setPinIn('');}};
+  const box={border:'1px solid var(--bd,#E5E7EB)',borderRadius:12,padding:'12px 14px',marginTop:10,background:'var(--bg2,#fff)'};
+  const inp=(k,w,type)=>R('input',{type:type||'number',value:f[k]==null?'':f[k],onChange:e=>setF({...f,[k]:type==='text'?e.target.value:(e.target.value===''?'':+e.target.value)}),
+    style:{width:w||70,border:'1px solid var(--bd,#E5E7EB)',borderRadius:6,padding:'5px 7px',font:'inherit'}});
+  const chk=(k,l)=>R('label',{style:{display:'inline-flex',alignItems:'center',gap:6,cursor:'pointer'}},R('input',{type:'checkbox',checked:!!f[k],onChange:e=>setF({...f,[k]:e.target.checked})}),l);
+  const row=(l,...kids)=>R('div',{style:{display:'flex',alignItems:'center',gap:8,marginTop:8,flexWrap:'wrap',fontSize:13}},R('div',{style:{width:130,color:'var(--tm)',flexShrink:0}},l),...kids);
+  if(!pin||!d)return R('div',{style:box},
+    R('div',{style:{fontSize:13,fontWeight:700}},'관리자 PIN'+(GATE_ID==='demo'?' (시험 모드: 0000)':'')),
+    R('div',{style:{display:'flex',gap:8,marginTop:8}},
+      R('input',{type:'password',inputMode:'numeric',value:pinIn,onChange:e=>setPinIn(e.target.value),onKeyDown:e=>{if(e.key==='Enter')unlock();},placeholder:'PIN',
+        style:{width:140,border:'1px solid var(--bd,#E5E7EB)',borderRadius:8,padding:'8px 10px',font:'inherit'}}),
+      R('button',{className:'btn bp btn-sm',disabled:busy||!pinIn,onClick:unlock},busy?'확인 중…':'열기')),
+    msg?R('div',{style:{color:'#DC2626',fontSize:12,marginTop:6}},msg):null);
+  if(!f)return null;
+  const devs=d.devs||[];
+  const stL={pending:['승인 대기','#B45309'],active:['사용 중','#047857'],revoked:['해제됨','#9CA3AF']};
+  const saveCfg=async()=>{
+    const keys=['radius_m','auto_gps','lat','lng','hour_from','hour_to','cooldown_min','ble_on','ble_m','ble_tx','ble_away_min','ble_tags','cam_url'];
+    const arg={};keys.forEach(k=>{if(f[k]!==''&&f[k]!==undefined)arg[k]=f[k];});
+    const r=await call('cfg',arg);if(r)setMsg('저장했습니다');
+  };
+  const here=()=>{
+    if(!navigator.geolocation){alert('위치 기능 없음');return;}
+    setMsg('현재 위치 확인 중… (정문 앞에 서서 누르세요)');
+    navigator.geolocation.getCurrentPosition(p=>{
+      setF(x=>({...x,lat:+p.coords.latitude.toFixed(6),lng:+p.coords.longitude.toFixed(6)}));
+      setMsg('정문 위치를 가져왔습니다(오차 ±'+Math.round(p.coords.accuracy)+'m). [설정 저장]을 눌러야 반영됩니다');
+    },()=>setMsg('위치를 가져오지 못했습니다'),{enableHighAccuracy:true,timeout:30000,maximumAge:0});
+  };
+  const tags=Array.isArray(f.ble_tags)?f.ble_tags:[];
+  const scan=Array.isArray(d.cfg.esp_scan)?d.cfg.esp_scan:[];
+  const addTag=(mac,name)=>{mac=String(mac||'').trim().toLowerCase();if(!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac)){alert('MAC 형식: aa:bb:cc:dd:ee:ff');return;}
+    if(tags.some(t=>t.mac===mac))return;const nm=prompt('키링 주인 이름',name||'');if(nm==null)return;setF({...f,ble_tags:[...tags,{mac,name:nm||mac}]});};
+  const genKey=async()=>{if(d.cfg.has_esp_key&&!confirm('새 키를 만들면 지금 컨트롤러(ESP32)는 새 키를 넣기 전까지 멈춥니다. 계속할까요?'))return;
+    const r=await call('esp_key');if(r&&r.key)setNewKey(r.key);};
+  const chPin=async()=>{const p=prompt('새 PIN (4자리 이상)');if(!p)return;if(p.length<4){alert('4자리 이상');return;}
+    const r=await call('set_pin',{pin:p});if(r){setPin(p);try{sessionStorage.setItem('bnf_gate_pin_'+GATE_ID,p);}catch(e){}setMsg('PIN을 바꿨습니다');}};
+  const devAct=async(act,id,q)=>{if(q&&!confirm(q))return;await call(act,{id});};
+  return R('div',null,
+    R('div',{style:box},
+      R('div',{style:{fontSize:14,fontWeight:700}},'📱 등록 기기 ('+devs.length+')'),
+      devs.length?devs.map(v=>R('div',{key:v.id,style:{display:'flex',alignItems:'center',gap:8,padding:'8px 0',borderTop:'1px solid var(--bd,#F1F1F1)',fontSize:13,flexWrap:'wrap'}},
+        R('div',{style:{flex:1,minWidth:140}},R('b',null,v.name),v.owner?R('span',{style:{color:'var(--tm)'}},' · '+v.owner):null,
+          R('div',{style:{fontSize:11,color:'var(--tm)'}},'요청 '+gateTime(v.created_at)+(v.last_at?' · 마지막 사용 '+gateTime(v.last_at):''))),
+        R('span',{style:{fontSize:12,fontWeight:700,color:(stL[v.status]||['',''])[1]}},(stL[v.status]||[v.status])[0]),
+        v.status!=='active'?R('button',{className:'btn bp btn-sm',disabled:busy,onClick:()=>devAct('approve',v.id)},'승인'):null,
+        v.status==='active'?R('button',{className:'btn bw btn-sm',disabled:busy,onClick:()=>devAct('revoke',v.id,'"'+v.name+'" 사용을 해제할까요? (분실 휴대폰 등)')},'해제'):null,
+        R('button',{className:'btn bw btn-sm',disabled:busy,onClick:()=>devAct('delete',v.id,'"'+v.name+'" 기기를 목록에서 지울까요?')},'삭제')))
+        :R('div',{style:{fontSize:12.5,color:'var(--tm)',marginTop:6}},'등록된 기기가 없습니다')),
+    R('div',{style:box},
+      R('div',{style:{fontSize:14,fontWeight:700}},'📍 근접 자동 열림 (휴대폰 GPS)'),
+      row('사용',chk('auto_gps','자동 열림 켜기')),
+      row('반경',inp('radius_m',80),R('span',null,'m'),R('span',{style:{fontSize:11.5,color:'var(--tm)'}},'GPS 오차가 10~30m라 30m 이하는 잘 안 맞을 수 있음 · 50m 권장')),
+      row('동작 시간',inp('hour_from',56),'시 ~',inp('hour_to',56),'시'),
+      row('재열림 대기',inp('cooldown_min',56),'분',R('span',{style:{fontSize:11.5,color:'var(--tm)'}},'한 번 자동으로 열린 뒤 이 시간 동안은 다시 자동으로 열지 않음')),
+      row('정문 위치',R('span',{style:{fontSize:12}},f.lat!=null&&f.lat!==''?f.lat+', '+f.lng:'미설정'),
+        R('button',{className:'btn bw btn-sm',onClick:here},'📍 지금 내 위치를 정문으로'))),
+    R('div',{style:box},
+      R('div',{style:{fontSize:14,fontWeight:700}},'🔑 키링(BLE) 자동 열림'),
+      R('div',{style:{fontSize:11.5,color:'var(--tm)',marginTop:4,lineHeight:1.6}},'블루투스 비콘 키링(개당 5천~1만원)을 차 키에 달아 두면, 정문 옆 컨트롤러가 가까워진 것을 감지해 엽니다. 휴대폰 화면·앱과 상관없이 동작합니다.'),
+      row('사용',chk('ble_on','키링 자동 열림 켜기')),
+      row('감지 거리',inp('ble_m',60),'m',R('span',{style:{fontSize:11.5,color:'var(--tm)'}},'신호 세기로 추정하는 거리라 ±50% 오차. 현장에서 조절')),
+      row('1m 신호 세기',inp('ble_tx',70),'dBm',R('span',{style:{fontSize:11.5,color:'var(--tm)'}},'보정값(기본 -59). 너무 멀리서 열리면 숫자를 낮추기(-65 등)')),
+      row('떠났다고 볼 시간',inp('ble_away_min',56),'분',R('span',{style:{fontSize:11.5,color:'var(--tm)'}},'이 시간 동안 안 보이다가 다시 나타나야 "도착"으로 봄')),
+      R('div',{style:{marginTop:10,fontSize:13,fontWeight:600}},'등록된 키링'),
+      tags.length?tags.map((t,i)=>R('div',{key:t.mac,style:{display:'flex',gap:8,alignItems:'center',fontSize:12.5,marginTop:4}},
+        R('code',null,t.mac),R('span',null,t.name),
+        R('button',{className:'btn bw btn-sm',onClick:()=>setF({...f,ble_tags:tags.filter((_,j)=>j!==i)})},'빼기'))):R('div',{style:{fontSize:12,color:'var(--tm)'}},'없음'),
+      R('div',{style:{marginTop:10,fontSize:13,fontWeight:600}},'컨트롤러 주변에서 감지된 기기 (신호 센 순)'),
+      scan.length?scan.slice(0,12).map(s=>R('div',{key:s.mac,style:{display:'flex',gap:8,alignItems:'center',fontSize:12.5,marginTop:4}},
+        R('code',null,s.mac),R('span',{style:{color:'var(--tm)'}},(s.name||'')+' '+s.rssi+'dBm'),
+        tags.some(t=>t.mac===s.mac)?R('span',{style:{color:'#047857'}},'등록됨'):R('button',{className:'btn bw btn-sm',onClick:()=>addTag(s.mac,s.name)},'＋ 등록'))):
+        R('div',{style:{fontSize:12,color:'var(--tm)'}},'컨트롤러가 켜지고 키링 사용이 켜져 있으면 여기에 나타납니다. 키링을 컨트롤러 가까이 대고 [새로고침]'),
+      R('div',{style:{display:'flex',gap:8,marginTop:8}},
+        R('button',{className:'btn bw btn-sm',onClick:()=>call('get')},'↻ 새로고침'),
+        R('button',{className:'btn bw btn-sm',onClick:()=>{const m=prompt('키링 MAC 주소 (aa:bb:cc:dd:ee:ff)');if(m)addTag(m);}},'MAC 직접 입력'))),
+    R('div',{style:box},
+      R('div',{style:{fontSize:14,fontWeight:700}},'📹 카메라 · 🔌 컨트롤러'),
+      row('카메라 주소',inp('cam_url',260,'text'),R('span',{style:{fontSize:11.5,color:'var(--tm)'}},'https 스냅샷 이미지 주소면 화면에 바로 표시, 아니면 열기 버튼')),
+      row('컨트롤러 키',R('span',{style:{fontSize:12}},d.cfg.has_esp_key?'발급됨':'미발급'),
+        R('button',{className:'btn bw btn-sm',disabled:busy,onClick:genKey},d.cfg.has_esp_key?'새 키 발급':'키 발급')),
+      newKey?R('div',{style:{marginTop:8,padding:'8px 10px',background:'#FFFBEB',borderRadius:8,fontSize:12.5}},
+        '이 키를 ESP32 프로그램의 GATE_KEY에 넣으세요. 다시 볼 수 없습니다: ',
+        R('code',{style:{fontWeight:700}},newKey),' ',R('button',{className:'btn bw btn-sm',onClick:()=>gateCopy(newKey)},'복사')):null,
+      row('컨트롤러 마지막 접속',R('span',{style:{fontSize:12}},d.cfg.esp_seen?gateTime(d.cfg.esp_seen):'없음')),
+      row('관리자 PIN',R('button',{className:'btn bw btn-sm',onClick:chPin},'PIN 변경'))),
+    R('div',{style:{display:'flex',gap:8,alignItems:'center',marginTop:12}},
+      R('button',{className:'btn bp',disabled:busy,onClick:saveCfg},busy?'저장 중…':'설정 저장'),
+      msg?R('span',{style:{fontSize:12.5,color:msg.indexOf('실패')>=0||msg.indexOf('않')>=0?'#DC2626':'#047857'}},msg):null));
+}
 function PageFixCost({user}){
   const nf=n=>Math.round(+n||0).toLocaleString('ko-KR');
   const year=new Date().getFullYear();
@@ -24424,6 +24752,7 @@ const NAV_PAGES_INDEX=[
   {p:'pm_equip',title:'설비 점검',ic:'🔧',keys:['설비','점검','수리','기계']},
   {p:'files',title:'파일 공유',ic:'📁',keys:['파일','공유','file']},
   {p:'cost',title:'원가분석',ic:'💰',keys:['원가','분석','cost']},
+  {p:'gate',title:'정문 자바라',ic:'🚧',keys:['정문','자바라','문열기','게이트','gate','리모컨','출입문']},
   {p:'fixcost',title:'고정비',ic:'🏭',keys:['고정비','고정비용','간접비','인건비','간접인건비','일발생비용','fixed']},
   {p:'operation',title:'공장 가동률',ic:'📊',keys:['가동률','operation','utilization']},
   {p:'purchase_data',title:'매입 자료',ic:'🛒',keys:['매입','구매','purchase']},
@@ -29014,6 +29343,7 @@ function App(){
     if(page==='shipsort')return R(PageShipSort,{mats,hqItems});
     if(page==='dart')return R(PageDartLookup,{});
     if(page==='remote'){if(!isAdmin)return R('div',{className:'pg'},R('div',{className:'empty'},R('div',{className:'empty-ic'},'🔒'),'관리자만'));return R(PageRemote,{});}
+    if(page==='gate')return R(PageGate,{user});
     if(page==='fixcost'){if(!isAdmin)return R('div',{className:'pg'},R('div',{className:'empty'},R('div',{className:'empty-ic'},'🔒'),'관리자만'));return R(PageFixCost,{user});}
     if(page==='meeting'){if(!isAdmin)return R('div',{className:'pg'},R('div',{className:'empty'},R('div',{className:'empty-ic'},'🔒'),'관리자만'));return R(PageMeeting,{user});}
     if(page==='pm_lot')return R(PageLot,{user});
