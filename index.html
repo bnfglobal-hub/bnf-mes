@@ -11493,6 +11493,10 @@ function PagePlant({user}){
         const nr={year,month,line,working_days:calcWorkingDays(year,month),actual_days:0,target_rate:targetRate,memo:''};
         nr[field]=numVal;
         res=await sbClient.from('plant_operations').insert(nr).select();
+        /* 같은 라인·월 두 칸을 거의 동시에 입력해 행이 먼저 생겼으면(고유키 year,month,line) 그 행의 해당 칸만 고침 */
+        if(res.error&&(res.error.code==='23505'||/duplicate key/.test(res.error.message||''))){
+          res=await sbClient.from('plant_operations').update({[field]:numVal,updated_at:new Date().toISOString()}).eq('year',year).eq('month',month).eq('line',line).select();
+        }
       }
       if(res.error)throw res.error;
       const row=res.data&&res.data[0];
