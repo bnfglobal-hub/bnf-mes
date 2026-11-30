@@ -24252,7 +24252,7 @@ function GateAdmin({onChange}){
   };
   const tags=Array.isArray(f.ble_tags)?f.ble_tags:[];
   const scan=Array.isArray(d.cfg.esp_scan)?d.cfg.esp_scan:[];
-  const addTag=(mac,name)=>{mac=String(mac||'').trim().toLowerCase();if(!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac)){alert('MAC 형식: aa:bb:cc:dd:ee:ff');return;}
+  const addTag=(mac,name)=>{mac=String(mac||'').trim().toLowerCase();if(!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac)&&!/^ib:[0-9a-f-]{36}:\d+:\d+$/.test(mac)){alert('MAC(aa:bb:cc:dd:ee:ff) 또는 비콘 ID(ib:UUID:major:minor) 형식으로 넣으세요');return;}
     if(tags.some(t=>t.mac===mac))return;const nm=prompt('키링 주인 이름',name||'');if(nm==null)return;setF({...f,ble_tags:[...tags,{mac,name:nm||mac}]});};
   const genKey=async()=>{if(d.cfg.has_esp_key&&!confirm('새 키를 만들면 지금 컨트롤러(ESP32)는 새 키를 넣기 전까지 멈춥니다. 계속할까요?'))return;
     const r=await call('esp_key');if(r&&r.key)setNewKey(r.key);};
@@ -24280,7 +24280,7 @@ function GateAdmin({onChange}){
         R('button',{className:'btn bw btn-sm',onClick:here},'📍 지금 내 위치를 정문으로'))),
     R('div',{style:box},
       R('div',{style:{fontSize:14,fontWeight:700}},'🔑 키링(BLE) 자동 열림'),
-      R('div',{style:{fontSize:11.5,color:'var(--tm)',marginTop:4,lineHeight:1.6}},'블루투스 비콘 키링(개당 5천~1만원)을 차 키에 달아 두면, 정문 옆 컨트롤러가 가까워진 것을 감지해 엽니다. 휴대폰 화면·앱과 상관없이 동작합니다.'),
+      R('div',{style:{fontSize:11.5,color:'var(--tm)',marginTop:4,lineHeight:1.6}},'블루투스 비콘 키링(개당 5천~1만원)을 차 키에 달아 두면, 정문 옆 컨트롤러가 가까워진 것을 감지해 엽니다. 안드로이드 휴대폰은 비콘 앱(Beacon Simulator 등)으로 iBeacon을 켜 두면 키링처럼 쓸 수 있습니다(ib:로 시작하는 ID). 아이폰은 백그라운드 비콘 송신이 안 돼 GPS 방식을 쓰세요.'),
       row('사용',chk('ble_on','키링 자동 열림 켜기')),
       row('감지 거리',inp('ble_m',60),'m',R('span',{style:{fontSize:11.5,color:'var(--tm)'}},'신호 세기로 추정하는 거리라 ±50% 오차. 현장에서 조절')),
       row('1m 신호 세기',inp('ble_tx',70),'dBm',R('span',{style:{fontSize:11.5,color:'var(--tm)'}},'보정값(기본 -59). 너무 멀리서 열리면 숫자를 낮추기(-65 등)')),
@@ -24296,7 +24296,7 @@ function GateAdmin({onChange}){
         R('div',{style:{fontSize:12,color:'var(--tm)'}},'컨트롤러가 켜지고 키링 사용이 켜져 있으면 여기에 나타납니다. 키링을 컨트롤러 가까이 대고 [새로고침]'),
       R('div',{style:{display:'flex',gap:8,marginTop:8}},
         R('button',{className:'btn bw btn-sm',onClick:()=>call('get')},'↻ 새로고침'),
-        R('button',{className:'btn bw btn-sm',onClick:()=>{const m=prompt('키링 MAC 주소 (aa:bb:cc:dd:ee:ff)');if(m)addTag(m);}},'MAC 직접 입력'))),
+        R('button',{className:'btn bw btn-sm',onClick:()=>{const m=prompt('키링 MAC 주소(aa:bb:cc:dd:ee:ff) 또는 비콘 ID(ib:UUID:major:minor)');if(m)addTag(m);}},'MAC·비콘 ID 직접 입력'))),
     R('div',{style:box},
       R('div',{style:{fontSize:14,fontWeight:700}},'📹 카메라 · 🔌 컨트롤러'),
       row('카메라 주소',inp('cam_url',260,'text'),R('span',{style:{fontSize:11.5,color:'var(--tm)'}},'https 스냅샷 이미지 주소면 화면에 바로 표시, 아니면 열기 버튼')),
