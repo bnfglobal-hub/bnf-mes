@@ -24110,8 +24110,7 @@ async function bnfLogSnapshot(type){
   return rows.filter(g=>!SALES_DONE.includes(g.stage)||new Date(g.last.at).getTime()>=cut).map(g=>{
     const l=g.last||{};
     const item=!cfg.titleMode&&l.item?'['+l.item+'] ':'';
-    return{name:g.cust,stage:g.stage||'',status:item+String(l.body||'').replace(/\s*\n\s*/g,' / '),
-      next:g.nextDate?(salesFmtDay(g.nextDate)+(g.nextTodo?' '+g.nextTodo:'')):''};
+    return{name:g.cust,status:item+String(l.body||'').replace(/\s*\n\s*/g,' / ')};
   });
 }
 function PageMeeting({user}){
@@ -24279,25 +24278,23 @@ function PageMeeting({user}){
       ...[['sales','영업 진행 현황','거래처명'],['issues','이슈 사항','제목']].map(([sec,ttl,nameHd])=>{
         const rows=doc[sec]||[];
         const type=sec==='sales'?'sales':'issue';
-        const blank=()=>({name:'',stage:'',status:'',next:''});
+        const blank=()=>({name:'',status:''});
         const nv=(i,k)=>({sec,i,k,len:rows.length,blank});
         return R(React.Fragment,{key:sec},
           R('table',{style:{marginTop:10}},
-            R('colgroup',null,R('col',{style:{width:150}}),R('col',{style:{width:78}}),R('col',null),R('col',{style:{width:150}})),
+            R('colgroup',null,R('col',{style:{width:170}}),R('col',null)),
             R('tbody',null,
-              R('tr',null,R('td',{style:{...hdS,position:'relative'},colSpan:4},ttl,
+              R('tr',null,R('td',{style:{...hdS,position:'relative'},colSpan:2},ttl,
                 R('span',{className:'no-print',style:{position:'absolute',right:6,top:'50%',transform:'translateY(-50%)',display:'flex',alignItems:'center',gap:6}},
                   doc[sec+'At']&&R('span',{style:{fontSize:10.5,fontWeight:500,color:'#6B6B6B'}},salesFmtAt(doc[sec+'At'])+' 기준'),
                   R('button',{onClick:()=>pullLog(type),disabled:!!pulling,title:'홈 화면 '+ttl+' 카드의 최신 내용으로 채웁니다',
                     style:{border:'1px solid #C9C2BA',background:'#fff',borderRadius:6,padding:'3px 9px',fontSize:11.5,fontWeight:700,cursor:pulling?'default':'pointer',fontFamily:'inherit',color:'#2A211B'}},
                     pulling===type?'불러오는 중…':'↻ 업데이트하기')))),
-              R('tr',null,R('td',{style:hdS},nameHd),R('td',{style:hdS},'단계'),R('td',{style:hdS},'진행 상황'),R('td',{style:hdS},'다음 일정')),
-              rows.length===0&&R('tr',null,R('td',{style:{...tdS,textAlign:'center',color:'#9A9088',padding:'10px'},colSpan:4},'[업데이트하기]를 누르면 홈 화면 '+ttl+' 내용이 정리되어 들어옵니다')),
+              R('tr',null,R('td',{style:hdS},nameHd),R('td',{style:hdS},'진행 상황')),
+              rows.length===0&&R('tr',null,R('td',{style:{...tdS,textAlign:'center',color:'#9A9088',padding:'10px'},colSpan:2},'[업데이트하기]를 누르면 홈 화면 '+ttl+' 내용이 정리되어 들어옵니다')),
               ...rows.map((r,i)=>R('tr',{key:i},
                 R('td',{style:{...tdS,position:'relative'}},inp(r.name,v=>upRow(sec,i,'name',v),'','',nv(i,'name')),delBtn(()=>delRow(sec,i))),
-                R('td',{style:{...tdS,textAlign:'center'}},inp(r.stage,v=>upRow(sec,i,'stage',v),'',{textAlign:'center'},nv(i,'stage'))),
-                R('td',{style:tdS},inp(r.status,v=>upRow(sec,i,'status',v),'','',nv(i,'status'))),
-                R('td',{style:tdS},inp(r.next,v=>upRow(sec,i,'next',v),'','',nv(i,'next'))))))),
+                R('td',{style:tdS},inp(r.status,v=>upRow(sec,i,'status',v),'','',nv(i,'status'))))))),
           addBtn(()=>addRow(sec,blank())));
       }),
       /* 거래처 진행 상황 */
