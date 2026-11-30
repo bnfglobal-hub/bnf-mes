@@ -11423,6 +11423,7 @@ function PageFixedCosts({user,variant='adm'}){
 /* ═══ 공장 가동률 ════════════════════════════════════ */
 /* 연도별 법정공휴일 (주말과 중복돼도 무방, Set으로 처리) */
 const HOLIDAYS={
+  2027:['2027-01-01','2027-02-08','2027-02-09','2027-03-01','2027-05-05','2027-05-13','2027-08-16','2027-09-14','2027-09-15','2027-09-16','2027-10-04','2027-10-11','2027-12-27'],
   2026:['2026-01-01','2026-02-16','2026-02-17','2026-02-18','2026-03-02','2026-05-01','2026-05-05','2026-05-25','2026-06-03','2026-07-17','2026-08-17','2026-09-24','2026-09-25','2026-10-05','2026-10-09','2026-12-25']
 };
 /* 해당 연/월의 실제 근무 평일 수 (주말+공휴일 제외) */
@@ -11440,309 +11441,287 @@ function calcWorkingDays(year,month){
   }
   return count;
 }
+/* ═══ 공장 가동률 — 라인별 대시보드 (2026-11-30 전면 개편)
+   라인 4개(쌀국수·로타리·멀티박·합포장) 월별 실 생산일수 입력 → 라인별·공장 종합 가동률 분석.
+   저장: plant_operations (line = L1~L4). line='all' 은 라인 구분 전(~2026-11) 공장 전체 기록 — 참고로만 표시 */
+const PLANT_LINES=[
+  {id:'L1',no:1,name:'쌀국수 라인',c:'#D9622B'},
+  {id:'L2',no:2,name:'로타리 라인',c:'#2F6DB5'},
+  {id:'L3',no:3,name:'멀티박 라인',c:'#2E8B66'},
+  {id:'L4',no:4,name:'합포장 라인',c:'#8A55B0'}];
 function PagePlant({user}){
-  const[ops,setOps]=useState([]);
-  const[fixedCosts,setFixedCosts]=useState([]);
+  const[rows,setRows]=useState([]);
   const[loading,setLoading]=useState(true);
   const[year,setYear]=useState(new Date().getFullYear());
   const[targetRate,setTargetRate]=useState(80);
   const[bepDays,setBepDays]=useState(()=>+localStorage.getItem('bnf_bep_days')||0);
-  const[saving,setSaving]=useState(false);
-  const[localEdit,setLocalEdit]=useState({});
+  const[saving,setSaving]=useState(0);
+  const[edit,setEdit]=useState({});        /* 'L1_3_actual_days' → 입력 중 값 */
+  const[tab,setTab]=useState('L1');        /* 입력 표에서 보는 라인 */
+  const[focus,setFocus]=useState('');      /* 차트·카드에서 강조할 라인 ('' = 전체) */
   const saveTimers=useRef({});
   const chartRef=useRef();
-
-  useEffect(()=>{load();},[year]);
+  const inputRef=useRef();
+  const months=[1,2,3,4,5,6,7,8,9,10,11,12];
+  const today=new Date();
+  const isCurYear=year===today.getFullYear();
+  const curMonth=today.getMonth()+1;
 
   const load=async()=>{
     setLoading(true);
     try{
-      const[opRes,fcRes]=await Promise.all([
-        sbClient.from('plant_operations').select('*').eq('year',year).order('month'),
-        sbClient.from('fixed_costs').select('*').eq('year',year).order('month').then(r=>r).catch(()=>({data:[]}))
-      ]);
-      if(opRes.error)throw opRes.error;
-      const data=opRes.data||[];
-      setOps(data);
-      setFixedCosts(fcRes.data||[]);
-      const tr=data.find(d=>d.target_rate>0);
+      const{data,error}=await sbClient.from('plant_operations').select('*').eq('year',year).order('month');
+      if(error)throw error;
+      setRows(data||[]);setEdit({});
+      const tr=(data||[]).find(d=>+d.target_rate>0);
       if(tr)setTargetRate(+tr.target_rate);
-      const nl={};
-      data.forEach(d=>{
-        nl[d.month+'_working_days']=d.working_days;
-        nl[d.month+'_actual_days']=d.actual_days;
-        nl[d.month+'_memo']=d.memo||'';
-      });
-      setLocalEdit(nl);
-    }catch(e){
-      if(e.message&&(e.message.includes('does not exist')||e.message.includes('schema cache'))){
-        console.warn('plant_operations 테이블 없음');
-      }else alert('로드 실패: '+(e.message||e));
-    }
+    }catch(e){alert('로드 실패: '+(e.message||e));}
     setLoading(false);
   };
+  useEffect(()=>{load();},[year]);
+  useEffect(()=>()=>{Object.values(saveTimers.current).forEach(t=>t&&clearTimeout(t));},[]);
 
-  const actualSave=async(month,field,val)=>{
-    setSaving(true);
+  const rowOf=(line,m)=>rows.find(o=>(o.line||'all')===line&&+o.month===+m);
+  const actualSave=async(line,month,field,val)=>{
+    setSaving(n=>n+1);
     const numVal=field==='memo'?val:(parseFloat(String(val).replace(/[,\s]/g,''))||0);
-    const existing=ops.find(o=>+o.month===+month);
+    const ex=rowOf(line,month);
     try{
-      let result;
-      if(existing){
-        result=await sbClient.from('plant_operations').update({[field]:numVal,updated_at:new Date().toISOString()}).eq('id',existing.id).select();
-      }else{
-        const newRow={year,month,working_days:calcWorkingDays(year,month),actual_days:0,target_rate:targetRate,memo:''};
-        newRow[field]=numVal;
-        result=await sbClient.from('plant_operations').insert(newRow).select();
+      let res;
+      if(ex)res=await sbClient.from('plant_operations').update({[field]:numVal,updated_at:new Date().toISOString()}).eq('id',ex.id).select();
+      else{
+        const nr={year,month,line,working_days:calcWorkingDays(year,month),actual_days:0,target_rate:targetRate,memo:''};
+        nr[field]=numVal;
+        res=await sbClient.from('plant_operations').insert(nr).select();
       }
-      if(result&&result.error){
-        const msg=result.error.message||'';
-        if(msg.includes('does not exist')||msg.includes('schema cache')){
-          alert('⚠️ plant_operations 테이블이 없습니다.\nSupabase SQL Editor에서 setup_all_tables.sql을 실행해주세요.');
-        }else alert('저장 실패: '+msg);
-      }else{
-        /* 전체 재로딩(load) 금지 — 화면 깜빡임·스크롤 튐 원인. 저장된 행만 조용히 반영 */
-        const row=result&&result.data&&result.data[0];
-        if(row)setOps(p=>{const i=p.findIndex(o=>+o.month===+month);if(i>=0){const n=p.slice();n[i]=row;return n;}return[...p,row];});
-      }
-    }catch(e){alert('저장 오류: '+(e.message||e));}
-    setSaving(false);
+      if(res.error)throw res.error;
+      const row=res.data&&res.data[0];
+      if(row)setRows(p=>{const i=p.findIndex(o=>o.id===row.id);if(i>=0){const n=p.slice();n[i]=row;return n;}return[...p,row];});
+    }catch(e){alert('저장 실패: '+(e.message||e));}
+    setSaving(n=>Math.max(0,n-1));
   };
-
-  useEffect(()=>()=>{Object.keys(saveTimers.current).forEach(k=>{if(saveTimers.current[k])clearTimeout(saveTimers.current[k]);});},[]);
-
-  const saveDebounced=(month,field,val)=>{
-    const key=month+'_'+field;
-    if(saveTimers.current[key])clearTimeout(saveTimers.current[key]);
-    saveTimers.current[key]=setTimeout(async()=>{await actualSave(month,field,val);},800);
+  const updField=(line,month,field,val)=>{
+    const k=line+'_'+month+'_'+field;
+    setEdit(p=>({...p,[k]:val}));
+    if(saveTimers.current[k])clearTimeout(saveTimers.current[k]);
+    saveTimers.current[k]=setTimeout(()=>{saveTimers.current[k]=null;actualSave(line,month,field,val);},700);
   };
-
-  const updField=(month,field,val)=>{
-    setLocalEdit(p=>({...p,[month+'_'+field]:val}));
-    saveDebounced(month,field,val);
+  const flush=(line,month,field,val)=>{
+    const k=line+'_'+month+'_'+field;
+    if(saveTimers.current[k]){clearTimeout(saveTimers.current[k]);saveTimers.current[k]=null;actualSave(line,month,field,val);}
   };
-
-  const updTarget=async(rate)=>{
+  const updTarget=async rate=>{
     setTargetRate(rate);
-    if(ops.length>0)await Promise.all(ops.map(o=>sbClient.from('plant_operations').update({target_rate:rate}).eq('id',o.id))).catch(e=>console.warn(e));
+    if(rows.length)await Promise.all(rows.map(o=>sbClient.from('plant_operations').update({target_rate:rate}).eq('id',o.id))).catch(e=>console.warn(e));
   };
 
-  const months=[1,2,3,4,5,6,7,8,9,10,11,12];
-
-  /* 월별 고정비 합계 */
-  const monthlyFC=useMemo(()=>{
-    const m={};
-    fixedCosts.forEach(f=>{m[+f.month]=(m[+f.month]||0)+(+f.amount||0);});
-    return m;
-  },[fixedCosts]);
-
-  const monthData=months.map(m=>{
-    const d=ops.find(o=>+o.month===m);
-    /* 가동가능일수: 입력값 있으면 사용, 없으면 해당 연/월 실제 평일 자동계산 */
+  /* ── 계산 ── */
+  const cell=(line,m)=>{
+    const d=rowOf(line,m);
     const autoWd=calcWorkingDays(year,m);
-    const wd=localEdit[m+'_working_days']!==undefined?+localEdit[m+'_working_days']:(d&&+d.working_days>0?+d.working_days:autoWd);
-    const ad=localEdit[m+'_actual_days']!==undefined?+localEdit[m+'_actual_days']:(d?+d.actual_days:0);
-    const memo=localEdit[m+'_memo']!==undefined?localEdit[m+'_memo']:(d?d.memo||'':'');
-    const fc=monthlyFC[m]||0;
-    return{month:m,wd,ad,rate:wd>0?(ad/wd*100):0,memo,fc,autoWd};
+    const ew=edit[line+'_'+m+'_working_days'],ea=edit[line+'_'+m+'_actual_days'];
+    const wd=ew!==undefined?(+ew||0):(d&&+d.working_days>0?+d.working_days:autoWd);
+    const ad=ea!==undefined?(+ea||0):(d?+d.actual_days||0:0);
+    const memo=edit[line+'_'+m+'_memo']!==undefined?edit[line+'_'+m+'_memo']:(d?d.memo||'':'');
+    return{m,wd,ad,memo,rate:wd>0&&ad>0?ad/wd*100:0,has:ad>0,autoWd};
+  };
+  const grid=useMemo(()=>{
+    const g={};PLANT_LINES.forEach(l=>{g[l.id]=months.map(m=>cell(l.id,m));});
+    g.all=months.map(m=>cell('all',m));
+    return g;
+  },[rows,edit,year]);
+  const sumRate=list=>{const w=list.reduce((a,x)=>a+x.wd,0),d=list.reduce((a,x)=>a+x.ad,0);return{wd:w,ad:d,rate:w>0?d/w*100:0,n:list.length};};
+  const inScope=x=>x.has&&(!isCurYear||x.m<=curMonth);
+  const lineStat=PLANT_LINES.map(l=>{
+    const ms=grid[l.id].filter(inScope);
+    const s=sumRate(ms);
+    const last=ms[ms.length-1]||null,prev=ms[ms.length-2]||null;
+    const best=ms.slice().sort((a,b)=>b.rate-a.rate)[0]||null,worst=ms.slice().sort((a,b)=>a.rate-b.rate)[0]||null;
+    return{...l,...s,last,prev,best,worst,months:ms};
   });
+  const plantMonth=months.map(m=>{const xs=PLANT_LINES.map(l=>grid[l.id][m-1]).filter(x=>x.has);return{m,...sumRate(xs),lines:xs.length};});
+  const plant=sumRate(PLANT_LINES.flatMap(l=>grid[l.id].filter(inScope)));
+  const hasLineData=plant.n>0;
+  const legacy=sumRate(grid.all.filter(inScope));
+  const avgWd=months.reduce((a,m)=>a+calcWorkingDays(year,m),0)/12;
+  const bepRate=avgWd>0&&bepDays>0?bepDays/avgWd*100:0;
+  const rateCol=r=>r<=0?'#B8B0A8':r>=targetRate?'#15803D':bepRate&&r<bepRate?'#B91C1C':'#B45309';
+  const pct=r=>r>0?r.toFixed(1)+'%':'-';
 
-  const totalWd=monthData.reduce((s,m)=>s+m.wd,0);
-  const totalAd=monthData.reduce((s,m)=>s+m.ad,0);
-  /* 연간 평균 가동률: 데이터 있는 월(ad>0)만 평균 - 미입력 월은 제외 */
-  const enteredMonths=monthData.filter(m=>m.ad>0);
-  const enteredWd=enteredMonths.reduce((s,m)=>s+m.wd,0);
-  const enteredAd=enteredMonths.reduce((s,m)=>s+m.ad,0);
-  const yearRate=enteredWd>0?(enteredAd/enteredWd*100):0;
-  const activeCount=enteredMonths.length;
+  /* ── 자동 분석 문장 ── */
+  const insights=(()=>{
+    const out=[];
+    const act=lineStat.filter(l=>l.n>0);
+    if(!act.length){out.push(['ℹ️','아직 라인별 실적이 없습니다. 아래 ‘라인별 월 입력’에서 라인마다 실 생산일수를 넣으면 분석이 시작됩니다.']);return out;}
+    const srt=act.slice().sort((a,b)=>b.rate-a.rate);
+    out.push(['🏆','가동률이 가장 높은 라인은 '+srt[0].name+' '+pct(srt[0].rate)+(srt.length>1?', 가장 낮은 라인은 '+srt[srt.length-1].name+' '+pct(srt[srt.length-1].rate)+' (차이 '+(srt[0].rate-srt[srt.length-1].rate).toFixed(1)+'%p)':'')+'입니다.']);
+    const under=act.filter(l=>l.rate<targetRate);
+    if(under.length)out.push(['🎯','목표 '+targetRate+'%에 못 미치는 라인: '+under.map(l=>l.name+'('+(targetRate-l.rate).toFixed(1)+'%p 부족)').join(', ')]);
+    else out.push(['✅','모든 라인이 목표 '+targetRate+'% 이상입니다.']);
+    if(bepRate>0){const b=act.filter(l=>l.rate<bepRate);if(b.length)out.push(['⚠️','BEP('+bepRate.toFixed(1)+'%) 미달 라인: '+b.map(l=>l.name).join(', ')+' — 고정비 회수에 부족합니다.']);}
+    act.forEach(l=>{if(l.last&&l.prev){const dlt=l.last.rate-l.prev.rate;if(Math.abs(dlt)>=10)out.push([dlt>0?'📈':'📉',l.name+' '+l.last.m+'월 '+pct(l.last.rate)+' — 전월보다 '+(dlt>0?'+':'')+dlt.toFixed(1)+'%p '+(dlt>0?'올랐습니다':'떨어졌습니다')+'.']);}});
+    const lastM=isCurYear?curMonth-1:12;
+    if(lastM>=1){const miss=PLANT_LINES.filter(l=>!grid[l.id][lastM-1].has);if(miss.length)out.push(['📝',lastM+'월 실적 미입력: '+miss.map(l=>l.name).join(', ')]);}
+    const idle=act.reduce((a,l)=>a+(l.wd-l.ad),0);
+    if(idle>0)out.push(['⏸','올해 라인 비가동 합계 '+(+idle.toFixed(1))+'일 (4개 라인 합산, 가동 가능일 기준)']);
+    return out;
+  })();
 
-  /* ── 오늘까지 기준 실제 가동률 (현재 연도일 때만 의미) ── */
-  const today=new Date();
-  const isCurYear=year===today.getFullYear();
-  const curMonth=today.getMonth()+1; /* 1-12 */
-  /* 오늘까지 경과한 월들만 (현재 월 포함). 미래 월·미입력 월 제외 */
-  const ytdMonths=monthData.filter(m=>{
-    if(isCurYear&&m.month>curMonth)return false; /* 미래 월 제외 */
-    return m.ad>0; /* 실적 입력된 월만 */
-  });
-  const ytdWd=ytdMonths.reduce((s,m)=>s+m.wd,0);
-  const ytdAd=ytdMonths.reduce((s,m)=>s+m.ad,0);
-  const ytdRate=ytdWd>0?(ytdAd/ytdWd*100):0;
-  const ytdCount=ytdMonths.length;
-
-  /* BEP 계산 */
-  const totalYearFC=Object.values(monthlyFC).reduce((a,b)=>a+b,0);
-  const avgMonthFC=totalYearFC/Math.max(1,Object.keys(monthlyFC).length);
-  /* BEP 가동률 = 고정비를 커버하려면 최소 몇 % 가동해야 하는가 */
-  /* 일단 가동가능일수 대비 고정비/일 기준으로 표시 */
-  const avgWd=totalWd/12;
-  /* BEP% = 입력한 BEP일수 / 월평균 가동가능일수 × 100 */
-  const bepRate=avgWd>0&&bepDays>0?(bepDays/avgWd*100):0;
-  const bepHasData=bepDays>0&&avgWd>0;
-
+  /* ── 차트: 월별 라인 비교 (막대) + 목표선 + 공장 종합(선) ── */
+  const chartKey=JSON.stringify([PLANT_LINES.map(l=>grid[l.id].map(x=>+x.rate.toFixed(1))),targetRate,bepRate,focus,legacy.n]);
   useEffect(()=>{
     if(!window.Chart||loading||!chartRef.current)return;
-    const dsets=[
-      {label:'가동률(%)',data:monthData.map(m=>+m.rate.toFixed(1)),backgroundColor:monthData.map(m=>m.rate>=targetRate?'rgba(34,197,94,.85)':m.rate>bepRate?'rgba(251,191,36,.85)':m.rate>0?'rgba(239,68,68,.75)':'rgba(200,200,200,.3)'),borderRadius:5,order:2},
-      {label:'목표('+targetRate+'%)',data:months.map(()=>targetRate),type:'line',borderColor:'#D94F1E',backgroundColor:'transparent',borderWidth:2,borderDash:[6,4],pointRadius:0,order:1},
-      bepHasData&&{label:'BEP('+bepRate.toFixed(0)+'%)',data:months.map(()=>bepRate),type:'line',borderColor:'#F59E0B',backgroundColor:'transparent',borderWidth:1.5,borderDash:[3,3],pointRadius:0,order:1}
-    ].filter(Boolean);
+    const ds=PLANT_LINES.map(l=>({label:l.name,data:grid[l.id].map(x=>x.has?+x.rate.toFixed(1):null),
+      backgroundColor:focus&&focus!==l.id?l.c+'33':l.c,borderRadius:3,order:3,maxBarThickness:16}));
+    ds.push({label:'공장 종합',type:'line',data:plantMonth.map(x=>x.lines?+x.rate.toFixed(1):null),borderColor:'#2A211B',backgroundColor:'#2A211B',borderWidth:2,pointRadius:3,spanGaps:true,order:1});
+    if(legacy.n>0)ds.push({label:'라인 구분 전(공장 전체)',type:'line',data:grid.all.map(x=>x.has?+x.rate.toFixed(1):null),borderColor:'#A8A29E',backgroundColor:'#A8A29E',borderWidth:1.5,borderDash:[4,3],pointRadius:2,spanGaps:true,order:2});
+    ds.push({label:'목표 '+targetRate+'%',type:'line',data:months.map(()=>targetRate),borderColor:'#DC2626',borderWidth:1.5,borderDash:[6,4],pointRadius:0,order:0});
+    if(bepRate>0)ds.push({label:'BEP '+bepRate.toFixed(0)+'%',type:'line',data:months.map(()=>+bepRate.toFixed(1)),borderColor:'#F59E0B',borderWidth:1.5,borderDash:[3,3],pointRadius:0,order:0});
     const ex=Chart.getChart(chartRef.current);
-    if(ex&&ex.data.datasets.length===dsets.length){
-      /* 기존 차트 재사용 — 파괴/재생성하면 타이핑마다 깜빡임 */
-      ex.data.datasets.forEach((d,i)=>{d.label=dsets[i].label;d.data=dsets[i].data;if(dsets[i].backgroundColor)d.backgroundColor=dsets[i].backgroundColor;});
-      ex.update('none');
-      return;
-    }
+    if(ex&&ex.data.datasets.length===ds.length){ex.data.datasets.forEach((d,i)=>Object.assign(d,ds[i]));ex.update('none');return;}
     if(ex)ex.destroy();
-    new Chart(chartRef.current,{
-      type:'bar',
-      data:{labels:months.map(m=>m+'월'),datasets:dsets},
-      options:{responsive:true,maintainAspectRatio:false,animation:false,
-        plugins:{legend:{position:'top',labels:{font:{size:11},boxWidth:14}}},
-        scales:{y:{beginAtZero:true,max:120,ticks:{callback:v=>v+'%'}}}
-      }
-    });
-  },[monthData.map(m=>m.rate.toFixed(1)).join(','),targetRate,bepRate,loading]);
+    new Chart(chartRef.current,{type:'bar',data:{labels:months.map(m=>m+'월'),datasets:ds},
+      options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
+        plugins:{legend:{position:'top',labels:{font:{size:11},boxWidth:12}},tooltip:{callbacks:{label:c=>c.dataset.label+': '+(c.raw==null?'-':c.raw+'%')}}},
+        scales:{y:{beginAtZero:true,max:110,ticks:{callback:v=>v+'%'}}}}});
+  },[chartKey,loading]);
 
   if(loading)return R('div',{className:'pg fa',style:{display:'flex',alignItems:'center',justifyContent:'center',height:200}},'⏳ 로딩 중...');
+
+  /* ── 화면 조각 ── */
+  const bar=(r,c)=>R('div',{style:{position:'relative',height:6,borderRadius:3,background:'#F1EDE9',marginTop:8,overflow:'hidden'}},
+    R('div',{style:{position:'absolute',left:0,top:0,bottom:0,width:Math.min(100,r)+'%',background:c,borderRadius:3}}),
+    R('div',{title:'목표 '+targetRate+'%',style:{position:'absolute',left:Math.min(100,targetRate)+'%',top:-2,bottom:-2,width:2,background:'#DC2626',opacity:.7}}));
+  const delta=(a,b)=>{if(!a||!b)return null;const d=a.rate-b.rate;
+    return R('span',{style:{fontSize:11,fontWeight:700,color:d>=0?'#15803D':'#B91C1C',marginLeft:6}},(d>=0?'▲':'▼')+Math.abs(d).toFixed(1)+'%p');};
+  const lineCard=l=>R('div',{key:l.id,className:'card',onClick:()=>setFocus(f=>f===l.id?'':l.id),title:'누르면 차트에서 이 라인만 강조',
+      style:{padding:'14px 16px',cursor:'pointer',borderTop:'3px solid '+l.c,outline:focus===l.id?'2px solid '+l.c:'none',outlineOffset:-1,opacity:focus&&focus!==l.id?.55:1,transition:'opacity .15s'}},
+    R('div',{style:{display:'flex',alignItems:'center',gap:6}},
+      R('span',{style:{fontSize:11,fontWeight:800,color:'#fff',background:l.c,borderRadius:5,padding:'1px 6px'}},'라인'+l.no),
+      R('span',{style:{fontSize:13,fontWeight:800,color:'#2A211B'}},l.name)),
+    R('div',{style:{display:'flex',alignItems:'baseline',marginTop:8}},
+      R('span',{style:{fontSize:28,fontWeight:900,color:l.n?rateCol(l.rate):'#C9C2BA',fontVariantNumeric:'tabular-nums'}},l.n?l.rate.toFixed(1):'-'),
+      l.n>0&&R('span',{style:{fontSize:13,fontWeight:700,color:'#6E645C',marginLeft:2}},'%'),
+      l.last&&delta(l.last,l.prev)),
+    bar(l.rate,l.c),
+    R('div',{style:{fontSize:11,color:'var(--tm)',marginTop:7,lineHeight:1.6}},
+      l.n?('가동 '+(+l.ad.toFixed(1))+'일 / 가능 '+l.wd+'일 · '+l.n+'개월'):'실적 미입력',
+      l.best&&l.n>1&&R('div',null,'최고 '+l.best.m+'월 '+pct(l.best.rate)+' · 최저 '+l.worst.m+'월 '+pct(l.worst.rate))));
+  const heat=r=>{if(r<=0)return['#FAF8F6','#C9C2BA'];
+    if(r>=targetRate)return['#DCF2E3','#166534'];if(bepRate&&r<bepRate)return['#FBE1E1','#991B1B'];
+    const t=Math.max(0,Math.min(1,(r-(bepRate||0))/Math.max(1,targetRate-(bepRate||0))));
+    return[t>.5?'#EEF5D6':'#FDF0D5',t>.5?'#3F6212':'#92400E'];};
+  const hc={padding:'7px 4px',textAlign:'center',fontSize:12,fontWeight:700,fontVariantNumeric:'tabular-nums',border:'2px solid #fff',borderRadius:6};
+  const lineTab=PLANT_LINES.find(l=>l.id===tab)||PLANT_LINES[0];
 
   return R('div',{className:'pg fa'},
     R('div',{className:'pg-hdr'},
       R('div',null,
         R('div',{className:'pg-title'},'📊 공장 가동률'),
-        R('div',{style:{fontSize:11,color:'var(--tm)',marginTop:2}},'숫자 입력 시 자동 저장',saving&&R('span',{style:{marginLeft:8,color:'var(--p)'}},'· 저장 중...'))
-      ),
+        R('div',{style:{fontSize:11,color:'var(--tm)',marginTop:2}},'라인 4개 별 가동률 분석 · 숫자 입력 시 자동 저장',saving>0&&R('span',{style:{marginLeft:8,color:'var(--p)'}},'· 저장 중...'))),
       R('div',{style:{display:'flex',gap:6,alignItems:'center'}},
         R('button',{className:'btn bs btn-sm',onClick:()=>setYear(year-1)},'◀'),
         R('span',{style:{fontSize:14,fontWeight:700,padding:'0 8px'}},year+'년'),
-        R('button',{className:'btn bs btn-sm',onClick:()=>setYear(year+1)},'▶')
-      )
-    ),
+        R('button',{className:'btn bs btn-sm',onClick:()=>setYear(year+1)},'▶'))),
 
-    /* ── 오늘까지 실제 가동률 평균 (핵심 지표) ── */
-    R('div',{className:'card',style:{marginBottom:14,background:'linear-gradient(135deg,var(--p),var(--pd))',color:'#fff',border:'none'}},
-      R('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:14}},
-        R('div',null,
-          R('div',{style:{fontSize:13,fontWeight:700,opacity:0.95}},'🏭 '+(isCurYear?'올해 ':year+'년 ')+'실제 가동률 평균'),
-          R('div',{style:{fontSize:10,opacity:0.8,marginTop:2}},isCurYear?('1월 ~ '+curMonth+'월 중 실적 입력된 '+ytdCount+'개월 기준'):(ytdCount+'개월 실적 기준'))
-        ),
-        R('div',{style:{textAlign:'right'}},
-          R('div',{style:{fontSize:38,fontWeight:900,lineHeight:1}},ytdCount>0?ytdRate.toFixed(1)+'%':'-'),
-          ytdCount>0&&R('div',{style:{fontSize:11,opacity:0.85,marginTop:2}},'가동 '+ytdAd+'일 / 가능 '+ytdWd+'일',
-            R('span',{style:{marginLeft:8,padding:'1px 8px',borderRadius:10,background:'rgba(255,255,255,0.25)',fontWeight:700}},ytdRate>=targetRate?'목표 달성':'목표 '+(targetRate-ytdRate).toFixed(1)+'%p 미달')
-          )
-        )
-      )
-    ),
+    /* 1) 공장 종합 + 라인 4개 카드 */
+    R('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:12,marginBottom:14}},
+      R('div',{className:'card',style:{padding:'14px 16px',background:'linear-gradient(135deg,var(--p),var(--pd))',color:'#fff',border:'none'}},
+        R('div',{style:{fontSize:12.5,fontWeight:800,opacity:.95}},'🏭 공장 종합 가동률'),
+        R('div',{style:{fontSize:10.5,opacity:.85,marginTop:2}},(isCurYear?'1~'+curMonth+'월':year+'년')+' · 4개 라인 합산'),
+        R('div',{style:{fontSize:34,fontWeight:900,lineHeight:1.1,marginTop:8}},hasLineData?plant.rate.toFixed(1)+'%':'-'),
+        hasLineData&&R('div',{style:{fontSize:11,opacity:.9,marginTop:4}},'가동 '+(+plant.ad.toFixed(1))+' / 가능 '+plant.wd+' 라인·일',
+          R('span',{style:{marginLeft:6,padding:'1px 7px',borderRadius:9,background:'rgba(255,255,255,.25)',fontWeight:700}},plant.rate>=targetRate?'목표 달성':'목표 '+(targetRate-plant.rate).toFixed(1)+'%p 미달')),
+        !hasLineData&&legacy.n>0&&R('div',{style:{fontSize:11,opacity:.9,marginTop:4}},'라인 구분 전 공장 전체 기록 '+pct(legacy.rate)+' ('+legacy.n+'개월)')),
+      ...lineStat.map(lineCard)),
 
-    /* 목표 가동률 슬라이더 */
-    R('div',{className:'card',style:{marginBottom:14,background:'linear-gradient(135deg,#FFF8F4,#FFE5DA)',border:'1px solid #FCC8B0'}},
-      R('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:14}},
-        R('div',null,R('div',{style:{fontSize:12,fontWeight:700,color:'var(--p)'}},'🎯 목표 가동률'),R('div',{style:{fontSize:10,color:'var(--tm)'}},'슬라이더 조작 시 자동 저장')),
-        R('div',{style:{display:'flex',alignItems:'center',gap:12}},
-          R('input',{type:'range',min:50,max:100,step:5,value:targetRate,style:{width:180},onChange:e=>setTargetRate(+e.target.value),onMouseUp:e=>updTarget(+e.target.value),onTouchEnd:()=>updTarget(targetRate)}),
-          R('div',{style:{fontSize:26,fontWeight:900,color:'var(--p)',minWidth:60}},targetRate+'%')
-        )
-      )
-    ),
-    /* BEP 손익분기 입력 */
-    R('div',{className:'card',style:{marginBottom:14,background:'linear-gradient(135deg,#FEFCE8,#FEF9C3)',border:'1px solid #FDE047'}},
-      R('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:14}},
-        R('div',null,
-          R('div',{style:{fontSize:12,fontWeight:700,color:'#854D0E'}},'📐 BEP 손익분기 기준일수'),
-          R('div',{style:{fontSize:10,color:'var(--tm)'}},'BEP 달성에 필요한 최소 생산일수 입력 → BEP 가동률 자동 계산')
-        ),
-        R('div',{style:{display:'flex',alignItems:'center',gap:12}},
-          R('div',{style:{display:'flex',flexDirection:'column',alignItems:'center',gap:4}},
-            R('div',{style:{fontSize:10,color:'var(--tm)'}},'BEP 일수'),
-            R('input',{type:'number',min:0,max:31,step:0.5,value:bepDays,
-              onChange:e=>{const v=+e.target.value;setBepDays(v);localStorage.setItem('bnf_bep_days',v);},
-              style:{width:80,textAlign:'center',border:'2px solid #F59E0B',borderRadius:8,padding:'6px',fontSize:18,fontWeight:700,color:'#854D0E',background:'#fff',outline:'none'}
-            })
-          ),
-          R('div',{style:{fontSize:13,color:'var(--tm)'}},'÷'),
-          R('div',{style:{display:'flex',flexDirection:'column',alignItems:'center',gap:4}},
-            R('div',{style:{fontSize:10,color:'var(--tm)'}},'가동가능일수(평균)'),
-            R('div',{style:{fontSize:18,fontWeight:700,color:'#6E645C',minWidth:50,textAlign:'center'}},avgWd.toFixed(1),'일')
-          ),
-          R('div',{style:{fontSize:13,color:'var(--tm)'}},'='),
-          R('div',{style:{display:'flex',flexDirection:'column',alignItems:'center',gap:4}},
-            R('div',{style:{fontSize:10,color:'var(--tm)'}},'BEP 가동률'),
-            R('div',{style:{fontSize:24,fontWeight:900,color:bepRate>0?(yearRate>=bepRate?'#22C55E':'#EF4444'):'#ccc',minWidth:80,textAlign:'center'}},
-              bepDays>0?bepRate.toFixed(1)+'%':'—'
-            )
-          )
-        )
-      ),
-      bepDays>0&&R('div',{style:{marginTop:10,padding:'8px 12px',background:yearRate>=bepRate?'#F0FDF4':'#FEF2F2',borderRadius:8,fontSize:11,fontWeight:700,color:yearRate>=bepRate?'#15803D':'#DC2626',textAlign:'center'}},
-        yearRate>=bepRate?'✅ 현재 가동률('+yearRate.toFixed(1)+'%)이 BEP('+bepRate.toFixed(1)+'%)를 초과합니다':'⚠️ 현재 가동률('+yearRate.toFixed(1)+'%)이 BEP('+bepRate.toFixed(1)+'%) 미달입니다'
-      )
-    ),
+    /* 2) 차트 + 라인 순위 */
+    R('div',{style:{display:'flex',flexWrap:'wrap',gap:12,marginBottom:14}},
+      R('div',{className:'card',style:{flex:'2 1 480px',minWidth:0}},
+        R('div',{style:{display:'flex',alignItems:'center',gap:8,marginBottom:8}},
+          R('div',{style:{fontSize:12.5,fontWeight:800}},'📈 월별 라인 가동률'),
+          focus&&R('button',{className:'btn bw btn-sm',onClick:()=>setFocus('')},'전체 보기')),
+        R('div',{style:{height:280}},R('canvas',{ref:chartRef}))),
+      R('div',{className:'card',style:{flex:'1 1 260px',minWidth:0}},
+        R('div',{style:{fontSize:12.5,fontWeight:800,marginBottom:10}},'🏁 라인 순위 (누적)'),
+        ...lineStat.slice().sort((a,b)=>b.rate-a.rate).map((l,i)=>R('div',{key:l.id,style:{marginBottom:12}},
+          R('div',{style:{display:'flex',alignItems:'center',gap:6,fontSize:12.5}},
+            R('span',{style:{width:16,fontWeight:800,color:'#9A9088'}},l.n?i+1:'-'),
+            R('span',{style:{width:8,height:8,borderRadius:2,background:l.c}}),
+            R('span',{style:{fontWeight:700,flex:1}},l.name),
+            R('span',{style:{fontWeight:800,color:rateCol(l.rate),fontVariantNumeric:'tabular-nums'}},pct(l.rate))),
+          R('div',{style:{marginLeft:30}},bar(l.rate,l.c)))),
+        R('div',{style:{fontSize:10.5,color:'var(--tm)',marginTop:4}},'빨간 눈금 = 목표 '+targetRate+'%'))),
 
-    /* KPI 카드 */
-    R('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:12,marginBottom:14}},
-      R('div',{className:'card'},
-        R('div',{style:{fontSize:11,color:'var(--tm)'}},'연간 평균 가동률'),
-        R('div',{style:{fontSize:24,fontWeight:900,color:yearRate>=targetRate?'#22C55E':yearRate>0?'#EF4444':'#ccc',marginTop:4}},yearRate.toFixed(1)+'%'),
-        R('div',{style:{fontSize:10,color:'var(--tm)',marginTop:2}},'입력 완료 '+activeCount+'개월 기준 · 목표 대비 ',(yearRate>=targetRate?'+':'')+(yearRate-targetRate).toFixed(1)+'%p')
-      ),
-      R('div',{className:'card'},
-        R('div',{style:{fontSize:11,color:'var(--tm)'}},'총 실 생산일수'),
-        R('div',{style:{fontSize:24,fontWeight:900,color:'var(--p)',marginTop:4}},totalAd,'일'),
-        R('div',{style:{fontSize:10,color:'var(--tm)',marginTop:2}},'/ ',totalWd,'일 가동 가능')
-      ),
-      R('div',{className:'card'},
-        R('div',{style:{fontSize:11,color:'var(--tm)'}},'입력 완료'),
-        R('div',{style:{fontSize:24,fontWeight:900,color:'#3B82F6',marginTop:4}},activeCount,'개월'),
-        R('div',{style:{fontSize:10,color:'var(--tm)',marginTop:2}},'/ 12개월 중')
-      )
-    ),
+    /* 3) 자동 분석 */
+    R('div',{className:'card',style:{marginBottom:14,background:'#FFFCF8'}},
+      R('div',{style:{fontSize:12.5,fontWeight:800,marginBottom:8}},'🔎 분석 요약'),
+      ...insights.map((x,i)=>R('div',{key:i,style:{display:'flex',gap:8,fontSize:13,lineHeight:1.6,padding:'3px 0',color:'#2E2620'}},R('span',null,x[0]),R('span',null,x[1])))),
 
-    /* 차트 */
+    /* 4) 히트맵: 라인 × 월 */
     R('div',{className:'card',style:{marginBottom:14}},
-      R('div',{style:{fontSize:12,fontWeight:700,marginBottom:10}},'📈 월별 가동률 ',bepHasData&&R('span',{style:{fontSize:10,color:'var(--tm)'}},'(주황: BEP선, 빨강: 목표선)')),
-      R('div',{style:{height:240}},R('canvas',{ref:chartRef}))
-    ),
+      R('div',{style:{display:'flex',alignItems:'center',gap:10,marginBottom:8,flexWrap:'wrap'}},
+        R('div',{style:{fontSize:12.5,fontWeight:800}},'🗓 라인 × 월 가동률'),
+        R('span',{style:{fontSize:10.5,color:'var(--tm)'}},'초록 = 목표 이상 · 노랑 = 목표 미만 · 빨강 = BEP 미만 · 칸을 누르면 그 라인 입력으로 이동')),
+      R('div',{style:{overflowX:'auto'}},
+        R('table',{style:{borderCollapse:'separate',borderSpacing:0,width:'100%',minWidth:760}},
+          R('thead',null,R('tr',null,R('th',{style:{textAlign:'left',fontSize:11.5,padding:'4px 6px',width:120}},'라인'),
+            ...months.map(m=>R('th',{key:m,style:{fontSize:11.5,padding:'4px 2px',textAlign:'center'}},m+'월')),
+            R('th',{style:{fontSize:11.5,padding:'4px 6px',textAlign:'center',width:70}},'누적'))),
+          R('tbody',null,
+            ...lineStat.map(l=>R('tr',{key:l.id},
+              R('td',{style:{fontSize:12.5,fontWeight:700,padding:'4px 6px',whiteSpace:'nowrap'}},R('span',{style:{display:'inline-block',width:8,height:8,borderRadius:2,background:l.c,marginRight:6}}),l.name),
+              ...grid[l.id].map(x=>{const[bg,fg]=heat(x.rate);
+                return R('td',{key:x.m,onClick:()=>{setTab(l.id);setTimeout(()=>{try{inputRef.current&&inputRef.current.scrollIntoView({behavior:'smooth',block:'start'});}catch(e){}},50);},
+                  title:l.name+' '+x.m+'월 · 가동 '+x.ad+'일 / 가능 '+x.wd+'일'+(x.memo?' · '+x.memo:''),style:{...hc,background:bg,color:fg,cursor:'pointer'}},x.has?Math.round(x.rate):'·');}),
+              R('td',{style:{...hc,background:'#F3EFEB',color:rateCol(l.rate)}},pct(l.rate)))),
+            R('tr',null,
+              R('td',{style:{fontSize:12.5,fontWeight:800,padding:'4px 6px'}},'공장 종합'),
+              ...plantMonth.map(x=>{const[bg,fg]=heat(x.rate);return R('td',{key:x.m,style:{...hc,background:bg,color:fg}},x.lines?Math.round(x.rate):'·');}),
+              R('td',{style:{...hc,background:'#EDE7E1',color:rateCol(plant.rate)}},pct(plant.rate))),
+            legacy.n>0&&R('tr',null,
+              R('td',{style:{fontSize:11.5,color:'#9A9088',padding:'4px 6px'},title:'라인을 나누기 전에 공장 전체로 입력한 기록'},'구분 전(전체)'),
+              ...grid.all.map(x=>R('td',{key:x.m,style:{...hc,background:'#FAF8F6',color:'#A39A92',fontWeight:600}},x.has?Math.round(x.rate):'·')),
+              R('td',{style:{...hc,background:'#FAF8F6',color:'#A39A92'}},pct(legacy.rate))))))),
 
-    /* 입력 테이블 */
-    R('div',{className:'card'},
-      R('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10}},
-        R('div',{style:{fontSize:12,fontWeight:700}},'📝 월별 입력'),
-        R('div',{style:{fontSize:10,color:'var(--tm)'}},'입력 후 자동 저장')
-      ),
+    /* 5) 목표·BEP */
+    R('div',{className:'card',style:{marginBottom:14,display:'flex',alignItems:'center',gap:18,flexWrap:'wrap'}},
+      R('div',{style:{display:'flex',alignItems:'center',gap:10}},
+        R('span',{style:{fontSize:12.5,fontWeight:800,color:'var(--p)'}},'🎯 목표 가동률'),
+        R('input',{type:'range',min:50,max:100,step:5,value:targetRate,style:{width:160},onChange:e=>setTargetRate(+e.target.value),onMouseUp:e=>updTarget(+e.target.value),onTouchEnd:()=>updTarget(targetRate)}),
+        R('b',{style:{fontSize:18,color:'var(--p)',minWidth:48}},targetRate+'%')),
+      R('div',{style:{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}},
+        R('span',{style:{fontSize:12.5,fontWeight:800,color:'#854D0E'}},'📐 BEP 일수'),
+        R('input',{type:'number',min:0,max:31,step:0.5,value:bepDays,onChange:e=>{const v=+e.target.value;setBepDays(v);try{localStorage.setItem('bnf_bep_days',v);}catch(x){}},
+          style:{width:64,textAlign:'center',border:'1.5px solid #F59E0B',borderRadius:7,padding:'5px',fontSize:14,fontWeight:700,color:'#854D0E'}}),
+        R('span',{style:{fontSize:12,color:'var(--tm)'}},'÷ 월 평균 가동가능 '+avgWd.toFixed(1)+'일 ='),
+        R('b',{style:{fontSize:16,color:bepRate?'#B45309':'#ccc'}},bepRate?bepRate.toFixed(1)+'%':'—'))),
+
+    /* 6) 라인별 월 입력 */
+    R('div',{ref:inputRef,className:'card'},
+      R('div',{style:{display:'flex',alignItems:'center',gap:8,marginBottom:10,flexWrap:'wrap'}},
+        R('div',{style:{fontSize:12.5,fontWeight:800}},'📝 라인별 월 입력'),
+        R('div',{style:{display:'flex',gap:6,flexWrap:'wrap'}},...PLANT_LINES.map(l=>R('button',{key:l.id,onClick:()=>setTab(l.id),'aria-pressed':tab===l.id,
+          style:{border:'1.5px solid '+(tab===l.id?l.c:'#E4DED8'),background:tab===l.id?l.c:'#fff',color:tab===l.id?'#fff':'#4A423C',borderRadius:8,padding:'6px 12px',fontSize:12.5,fontWeight:700,cursor:'pointer',fontFamily:'inherit'}},
+          '라인'+l.no+' '+l.name))),
+        R('div',{style:{marginLeft:'auto',fontSize:10.5,color:'var(--tm)'}},'가동가능일수는 평일(주말·공휴일 제외) 자동 · 고칠 수 있음')),
       R('div',{style:{overflow:'auto'}},
         R('table',null,
           R('thead',null,R('tr',null,
             R('th',{style:{width:50,textAlign:'center'}},'월'),
-            R('th',{style:{textAlign:'right',width:90}},'가동가능일수'),
-            R('th',{style:{textAlign:'right',width:90,background:'#FFF8F4'}},'실 생산일수'),
+            R('th',{style:{textAlign:'right',width:100}},'가동가능일수'),
+            R('th',{style:{textAlign:'right',width:100,background:'#FFF8F4'}},'실 생산일수'),
             R('th',{style:{textAlign:'right',width:80}},'가동률'),
-            R('th',{style:{textAlign:'center',width:100,background:'#FEFCE8'}},'BEP 도달')
-          )),
-          R('tbody',null,...monthData.map(m=>{
-            const overBep=bepHasData&&m.ad>0&&m.rate>=bepRate;
-            const noData=m.ad<=0;
-            return R('tr',{key:m.month},
-              R('td',{style:{textAlign:'center',fontWeight:700}},m.month+'월'),
-              R('td',null,R('input',{type:'number',value:m.wd,onChange:e=>updField(m.month,'working_days',e.target.value),onBlur:e=>{const k=m.month+'_working_days';if(saveTimers.current[k]){clearTimeout(saveTimers.current[k]);actualSave(m.month,'working_days',e.target.value);}},style:{width:'100%',textAlign:'right',border:'1px solid var(--bd)',borderRadius:4,padding:'4px 6px',fontSize:12}})),
-              R('td',{style:{background:'#FFF8F4'}},R('input',{type:'number',step:'0.5',value:m.ad,onChange:e=>updField(m.month,'actual_days',e.target.value),onBlur:e=>{const k=m.month+'_actual_days';if(saveTimers.current[k]){clearTimeout(saveTimers.current[k]);actualSave(m.month,'actual_days',e.target.value);}},style:{width:'100%',textAlign:'right',border:'1.5px solid #D94F1E',borderRadius:4,padding:'4px 6px',fontSize:12,fontWeight:700,color:'var(--p)',background:'#FFF8F4'}})),
-              R('td',{style:{textAlign:'right',fontWeight:800,fontSize:13,color:m.rate>=targetRate?'#22C55E':m.rate>bepRate?'#F59E0B':m.rate>0?'#EF4444':'#ccc'}},m.rate.toFixed(1)+'%'),
-              R('td',{style:{textAlign:'center',fontSize:11,background:'#FEFCE8'}},
-                !bepHasData
-                  ? R('span',{style:{color:'#D9D2CB'}},'BEP 미설정')
-                  : noData
-                    ? R('span',{style:{color:'#ccc'}},'-')
-                    : overBep
-                      ? R('span',{style:{color:'#15803D',fontWeight:700,background:'#D1FAE5',padding:'2px 8px',borderRadius:10}},'✓ 도달')
-                      : R('span',{style:{color:'#B91C1C',fontWeight:700,background:'#FEE2E2',padding:'2px 8px',borderRadius:10}},'✕ 미달')
-              )
-            );
-          }))
-        )
-      )
-    )
-  );
+            R('th',{style:{textAlign:'left'}},'메모 (비가동 사유 등)'))),
+          R('tbody',null,...grid[lineTab.id].map(x=>R('tr',{key:lineTab.id+x.m},
+            R('td',{style:{textAlign:'center',fontWeight:700}},x.m+'월'),
+            R('td',null,R('input',{type:'number',value:x.wd,onChange:e=>updField(lineTab.id,x.m,'working_days',e.target.value),onBlur:e=>flush(lineTab.id,x.m,'working_days',e.target.value),
+              style:{width:'100%',textAlign:'right',border:'1px solid var(--bd)',borderRadius:6,padding:'5px 7px',font:'inherit'}})),
+            R('td',{style:{background:'#FFF8F4'}},R('input',{type:'number',step:'0.5',value:x.ad||'',placeholder:'0',onChange:e=>updField(lineTab.id,x.m,'actual_days',e.target.value),onBlur:e=>flush(lineTab.id,x.m,'actual_days',e.target.value),
+              style:{width:'100%',textAlign:'right',border:'1px solid var(--bd)',borderRadius:6,padding:'5px 7px',font:'inherit',fontWeight:700}})),
+            R('td',{style:{textAlign:'right',fontWeight:800,fontSize:13,color:rateCol(x.rate)}},pct(x.rate)),
+            R('td',null,R('input',{value:x.memo,placeholder:'',onChange:e=>updField(lineTab.id,x.m,'memo',e.target.value),onBlur:e=>flush(lineTab.id,x.m,'memo',e.target.value),
+              style:{width:'100%',border:'1px solid var(--bd)',borderRadius:6,padding:'5px 7px',font:'inherit'}})))))))));
 }
 
 
