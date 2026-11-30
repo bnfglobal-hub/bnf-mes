@@ -24297,25 +24297,6 @@ function PageMeeting({user}){
                 R('td',{style:tdS},inp(r.status,v=>upRow(sec,i,'status',v),'','',nv(i,'status'))))))),
           addBtn(()=>addRow(sec,blank())));
       }),
-      /* 거래처 진행 상황 */
-      R('table',null,
-        R('colgroup',null,R('col',{style:{width:170}}),R('col',null)),
-        R('tbody',null,
-          R('tr',null,R('td',{style:hdS},'거래처명'),R('td',{style:hdS},'진행 상황')),
-          ...doc.clients.map((r,i)=>R('tr',{key:i},
-            R('td',{style:{...tdS,position:'relative'}},inp(r.name,v=>upRow('clients',i,'name',v),'','',{sec:'clients',i,k:'name',len:doc.clients.length,blank:()=>({name:'',status:''})}),doc.clients.length>1&&delBtn(()=>delRow('clients',i))),
-            R('td',{style:tdS},inp(r.status,v=>upRow('clients',i,'status',v),'','',{sec:'clients',i,k:'status',len:doc.clients.length,blank:()=>({name:'',status:''})})))))),
-      addBtn(()=>addRow('clients',{name:'',status:''})),
-      /* 현재 거래처 */
-      R('table',null,
-        R('colgroup',null,R('col',{style:{width:170}}),R('col',null)),
-        R('tbody',null,
-          R('tr',null,R('td',{style:hdS,colSpan:2},'현재 거래처')),
-          R('tr',null,R('td',{style:hdS},'거래처명'),R('td',{style:hdS},'진행 상황')),
-          ...(doc.current||[]).map((r,i)=>R('tr',{key:i},
-            R('td',{style:{...tdS,position:'relative'}},inp(r.name,v=>upRow('current',i,'name',v),'','',{sec:'current',i,k:'name',len:(doc.current||[]).length,blank:()=>({name:'',status:''})}),(doc.current||[]).length>1&&delBtn(()=>delRow('current',i))),
-            R('td',{style:tdS},inp(r.status,v=>upRow('current',i,'status',v),'','',{sec:'current',i,k:'status',len:(doc.current||[]).length,blank:()=>({name:'',status:''})})))))),
-      addBtn(()=>addRow('current',{name:'',status:''})),
       /* 연구 개발 */
       R('table',null,
         R('colgroup',null,R('col',{style:{width:170}}),R('col',null)),
@@ -24325,19 +24306,6 @@ function PageMeeting({user}){
             R('td',{style:{...tdS,position:'relative'}},inp(r.name,v=>upRow('rnd',i,'name',v),'','',{sec:'rnd',i,k:'name',len:doc.rnd.length,blank:()=>({name:'',status:''})}),doc.rnd.length>1&&delBtn(()=>delRow('rnd',i))),
             R('td',{style:tdS},inp(r.status,v=>upRow('rnd',i,'status',v),'','',{sec:'rnd',i,k:'status',len:doc.rnd.length,blank:()=>({name:'',status:''})})))))),
       addBtn(()=>addRow('rnd',{name:'',status:''})),
-      /* 공장 개선 사항 */
-      R('table',null,
-        R('colgroup',null,R('col',{style:{width:170}}),R('col',null),R('col',{style:{width:150}})),
-        R('tbody',null,
-          R('tr',null,R('td',{style:hdS,colSpan:3},'공장 개선 사항')),
-          R('tr',null,R('td',{style:hdS},'구분'),R('td',{style:hdS},'내용'),R('td',{style:hdS},'비고')),
-          ...doc.improve.map((r,i)=>{
-            const nv=k=>({sec:'improve',i,k,len:doc.improve.length,blank:()=>({k:'',c:'',note:''})});
-            return R('tr',{key:i},
-            R('td',{style:{...tdS,position:'relative'}},inp(r.k,v=>upRow('improve',i,'k',v),'','',nv('k')),doc.improve.length>1&&delBtn(()=>delRow('improve',i))),
-            R('td',{style:tdS},inp(r.c,v=>upRow('improve',i,'c',v),'','',nv('c'))),
-            R('td',{style:tdS},inp(r.note,v=>upRow('improve',i,'note',v),'','',nv('note'))));}))),
-      addBtn(()=>addRow('improve',{k:'',c:'',note:''})),
       /* 매출액 (자동) */
       R('div',{className:'no-print',style:{display:'flex',alignItems:'center',gap:8,padding:'2px 4px 6px'}},
         R('span',{style:{fontSize:11,color:'var(--tm)'}},year+'년 월별 매출 — 이카운트 수집본 자동'),
@@ -24377,7 +24345,7 @@ function PageMeeting({user}){
           border:'1.5px solid '+(x.id===doc.id?'var(--p)':'var(--bd)'),background:x.id===doc.id?'#FFF7F2':'#fff'}},
         R('span',{style:{fontSize:12.5,fontWeight:800,width:120,flexShrink:0}},x.date+dowLabel(x.date)),
         R('span',{style:{fontSize:11.5,color:'var(--tm)',minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1}},
-          (x.clients||[]).map(c=>c.name).filter(Boolean).join(' · ')),
+          ((x.sales&&x.sales.length?x.sales:x.clients)||[]).map(c=>c.name).filter(Boolean).join(' · ')),
         R('span',{style:{fontSize:10.5,color:'var(--tm)',flexShrink:0}},x.by||''),
         R('button',{className:'btn bw btn-sm',onClick:()=>{setDoc({...blankDoc(),...x});setSt('');}},'열기'),
         R('button',{className:'btn bd2 btn-sm',onClick:()=>delDoc(x)},'삭제'))))));
