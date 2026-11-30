@@ -13202,9 +13202,9 @@ const SALES_STAGE_COL={'초기 상담':['#F3F4F6','#4B5563'],'샘플 개발':['#
   '견적 협의':['#F6F1E7','#7A5F2E'],'초도 발주':['#EEF0F8','#46507A'],'종료':['#F4F4F5','#8A8A90'],
   '기획':['#F3F4F6','#4B5563'],'개발':['#EEF2F7','#3F5672'],'견적':['#F6F1E7','#7A5F2E'],'발주 대기':['#EDF3F1','#3D6357'],
   /* 이슈 사항 단계 */
-  '접수':['#F6EDED','#8A4B4B'],'원인 파악':['#EEF2F7','#3F5672'],'조치 중':['#F6F1E7','#7A5F2E'],'고객 회신':['#EDF3F1','#3D6357'],'해결':['#F4F4F5','#8A8A90']};
+  '접수':['#F6EDED','#8A4B4B'],'원인 파악':['#EEF2F7','#3F5672'],'조치 중':['#F6F1E7','#7A5F2E'],'고객 회신':['#EDF3F1','#3D6357'],'해결':['#F4F4F5','#8A8A90'],'완료':['#EAF5EE','#2F6B45']};
 const ISSUE_STAGES=['접수','원인 파악','조치 중','고객 회신','해결'];
-const SALES_DONE=['종료','해결'];
+const SALES_DONE=['종료','해결','완료'];
 /* 옛 단계명 → 새 단계 (새 글 작성 시 기본값만, 지난 글은 그대로) */
 const SALES_STAGE_OLD={'초기 상담':'기획','샘플 개발':'개발','샘플 발송':'개발','견적 협의':'견적','초도 발주':'발주 대기'};
 const salesStageDefault=(cfg,st)=>{if(st&&cfg.stages.includes(st))return st;const m=SALES_STAGE_OLD[st];return (m&&cfg.stages.includes(m))?m:cfg.stages[0];};
@@ -13455,14 +13455,40 @@ function HomeSalesProgress({user,type}){
   useEffect(()=>{load();},[]);
   useBnfSyncReload(()=>{if(!form)load();});
   const groups=useMemo(()=>salesGroup(list||[]),[list]);
-  const cur=sel?groups.find(g=>g.key===sel):null;
-  useEffect(()=>{if(narrow&&cur){const o=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.body.style.overflow=o;};}},[narrow,!!cur]);
   const rows=useMemo(()=>{
     const idx=new Map(order.map((k,i)=>[k,i]));
     return groups.filter(g=>!idx.has(g.key)).concat(groups.filter(g=>idx.has(g.key)).sort((a,b)=>idx.get(a.key)-idx.get(b.key)));
   },[groups,order]);
+  /* 완료 처리: 항목별 [완료] → 마지막 기록이 done:true 인 항목은 '완료' 목록으로 따로 보관 (2026-11-30) */
+  const[showDone,setShowDone]=useState(false);
+  const activeRows=useMemo(()=>rows.filter(g=>!(g.last&&g.last.done)),[rows]);
+  const doneRows=useMemo(()=>groups.filter(g=>g.last&&g.last.done),[groups]);
+  const viewRows=showDone?doneRows:activeRows;
+  const cur=sel?viewRows.find(g=>g.key===sel):null;
+  useEffect(()=>{if(narrow&&cur){const o=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.body.style.overflow=o;};}},[narrow,!!cur]);
   /* PC 화면: 처음부터 맨 위 거래처의 이력 패널을 옆에 펼쳐 둠 (클릭 안 해도 보이게, 2026-11-30) */
-  useEffect(()=>{if(!narrow&&!cur&&rows.length){setSel(rows[0].key);setItemF('');}},[narrow,!!cur,rows]);
+  useEffect(()=>{if(!narrow&&!cur&&viewRows.length){setSel(viewRows[0].key);setItemF('');}},[narrow,!!cur,viewRows]);
+  const[doneBusy,setDoneBusy]=useState(false);
+  const toggleDone=async g=>{
+    if(doneBusy)return;
+    const isDone=!!(g.last&&g.last.done);
+    if(!confirm(isDone?'['+g.cust+'] 항목을 다시 진행 중으로 돌릴까요?':'['+g.cust+'] 항목을 완료 처리할까요?\n완료 목록으로 옮겨 따로 보관합니다.'))return;
+    setDoneBusy(true);
+    const nm=String((user&&user.name)||'').trim(),pos=String((user&&user.position)||'').trim();
+    const prev=g.entries.find(e=>!e.done&&e.stage&&!SALES_DONE.includes(e.stage));
+    const entry={id:'sl'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),
+      cust:g.cust,custCode:g.custCode||'',item:(g.last&&g.last.item)||'',
+      body:isDone?'다시 진행':'완료 처리',stage:isDone?((prev&&prev.stage)||cfg.stages[0]):'완료',done:!isDone,
+      nextDate:'',nextTodo:'',by:(pos&&!nm.endsWith(pos))?nm+' '+pos:nm,byId:(user&&user.id)||'',at:new Date().toISOString()};
+    try{
+      const{error}=await sbClient.rpc('append_sales_log',{k:KEY,entry});
+      if(error)throw error;
+      setList(l=>(l||[]).concat([entry]));setSel(null);
+      try{bnfToast(isDone?'진행 중으로 돌렸습니다':'완료 목록으로 옮겼습니다');}catch(x){}
+      setTimeout(load,400);
+    }catch(e){try{bnfToast('처리하지 못했습니다: '+((e&&e.message)||e));}catch(x){}}
+    setDoneBusy(false);
+  };
   const dropOn=async target=>{
     const from=dragK;setDragK(null);setOverK(null);
     if(!from||from===target)return;
@@ -13510,7 +13536,7 @@ function HomeSalesProgress({user,type}){
   const rowEl=g=>{
     const on=sel===g.key,l=g.last;
     return R('tr',{key:g.key,onClick:()=>open(g),onDoubleClick:()=>{open(g);editEntry(l);},title:'더블클릭하면 최근 업데이트를 수정합니다 · 끌어서 순서 변경','aria-selected':on,
-      draggable:!narrow,
+      draggable:!narrow&&!showDone,
       onDragStart:e=>{setDragK(g.key);try{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',g.key);}catch(x){}},
       onDragOver:e=>{if(!dragK)return;e.preventDefault();if(overK!==g.key)setOverK(g.key);},
       onDrop:e=>{e.preventDefault();dropOn(g.key);},
@@ -13541,7 +13567,7 @@ function HomeSalesProgress({user,type}){
         R('th',{style:th},cfg.titleMode?'제목':'거래처'),R('th',{style:th},'최근 업데이트'),
         !compact&&!narrow&&R('th',{style:th},'현재 단계'),!compact&&!narrow&&R('th',{style:th},'다음 일정'),
         R('th',{style:{...th,textAlign:'right'}},'이력'))),
-      R('tbody',null,...rows.map(rowEl))));
+      R('tbody',null,...viewRows.map(rowEl))));
   /* 상세 패널: 거래처 이력 (최신순), 품목 필터 */
   const panel=cur&&(()=>{
     const ents=itemF?cur.entries.filter(e=>String(e.item||'')===itemF):cur.entries;
@@ -13553,7 +13579,11 @@ function HomeSalesProgress({user,type}){
         narrow&&R('button',{onClick:()=>setSel(null),'aria-label':'이력 닫기',style:{border:'none',background:'none',fontSize:narrow?22:18,cursor:'pointer',color:'#9A9088',padding:'0 4px',lineHeight:1}},narrow?'‹':'×'),
         R('div',{style:{flex:1,minWidth:0}},
           R('div',{style:{fontSize:15.5,fontWeight:800,color:'#221A14',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},cur.cust),
-          R('div',{style:{fontSize:11.5,color:'#9A9088',marginTop:1}},'기록 '+cur.entries.length+'건'))),
+          R('div',{style:{fontSize:11.5,color:'#9A9088',marginTop:1}},'기록 '+cur.entries.length+'건')),
+        R('button',{onClick:()=>toggleDone(cur),disabled:doneBusy,title:cur.last.done?'진행 중 목록으로 되돌립니다':'완료 처리해 완료 목록으로 따로 보관합니다',
+          style:{border:'1px solid '+(cur.last.done?'#E4DED8':'#BFDCC9'),background:cur.last.done?'#fff':'#EEF8F1',color:cur.last.done?'#5E554D':'#2F6B45',
+            borderRadius:8,padding:'6px 12px',fontSize:12.5,fontWeight:700,cursor:doneBusy?'default':'pointer',fontFamily:'inherit',whiteSpace:'nowrap',opacity:doneBusy?.6:1}},
+          cur.last.done?'↺ 다시 진행':'✓ 완료')),
       cur.items.length>1&&R('div',{style:{display:'flex',gap:6,flexWrap:'wrap',padding:narrow?'10px 16px 0':'10px 0 0'}},
         chip('','전체 '+cur.entries.length),...cur.items.map(x=>chip(x,x+' '+cur.entries.filter(e=>e.item===x).length))),
       R('div',{style:{padding:narrow?'0 16px':0}},R(SalesInlineComposer,{key:cur.key,cfg,user,grp:cur,itemF,onSaved})),
@@ -13580,10 +13610,14 @@ function HomeSalesProgress({user,type}){
     R('div',{style:{display:'flex',alignItems:'center',gap:10,marginBottom:6,flexWrap:'wrap'}},
       R('div',{style:{fontSize:14,fontWeight:800,color:'#221A14',flex:1,display:'flex',alignItems:'center',gap:8,whiteSpace:'nowrap',minWidth:narrow?'100%':0}},cfg.title,
         cfg.demo&&R('span',{title:'개발 미리보기(localhost)는 시험용 데이터만 사용합니다',style:{fontSize:10.5,fontWeight:700,color:'#7A5F2E',background:'#F6F1E7',borderRadius:6,padding:'2px 7px',whiteSpace:'nowrap'}},'시험 데이터')),
-      groups.length>0&&R('span',{style:{fontSize:12,color:'#857A70',whiteSpace:'nowrap'}},(cfg.titleMode?'이슈 '+groups.length+'건':'거래처 '+groups.length+'곳')+(narrow?'':' · 끌어서 순서 변경')),
+      groups.length>0&&R('span',{style:{fontSize:12,color:'#857A70',whiteSpace:'nowrap'}},showDone?('완료 '+doneRows.length+'건'):((cfg.titleMode?'이슈 '+activeRows.length+'건':'거래처 '+activeRows.length+'곳')+(narrow?'':' · 끌어서 순서 변경'))),
+      (doneRows.length>0||showDone)&&R('button',{onClick:()=>{setShowDone(v=>!v);setSel(null);setItemF('');},'aria-pressed':showDone,
+        style:{border:'1px solid '+(showDone?'#BFDCC9':'#E4DED8'),background:showDone?'#EEF8F1':'#fff',color:showDone?'#2F6B45':'#5E554D',borderRadius:8,padding:'6px 11px',fontSize:12.5,fontWeight:700,cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap'}},
+        showDone?'← 진행 중 보기':'✓ 완료 '+doneRows.length),
       R('button',{onClick:()=>setForm({preset:null}),style:orangeBtn},'＋ 업데이트 작성')),
     list===null?R('div',{style:{fontSize:12.5,color:'var(--tm)',padding:'10px 0'}},'불러오는 중…'):
     groups.length===0?R('div',{style:{fontSize:13,color:'var(--tm)',padding:'14px 0'}},cfg.empty):
+    viewRows.length===0?R('div',{style:{fontSize:13,color:'var(--tm)',padding:'14px 0'}},showDone?'완료 처리한 항목이 없습니다.':'진행 중인 항목이 없습니다. 완료된 항목은 ‘✓ 완료’에서 볼 수 있습니다.'):
     (panelOpen&&!narrow
       ?R('div',{style:{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,1.05fr)',gap:16,alignItems:'start'}},table,panel)
       :R(React.Fragment,null,table,panel)),
@@ -24437,7 +24471,7 @@ async function bnfLogSnapshot(type){
   const idx=new Map(order.map((k,i)=>[k,i]));
   const rows=groups.filter(g=>!idx.has(g.key)).concat(groups.filter(g=>idx.has(g.key)).sort((a,b)=>idx.get(a.key)-idx.get(b.key)));
   const cut=Date.now()-14*864e5;
-  return rows.filter(g=>!SALES_DONE.includes(g.stage)||new Date(g.last.at).getTime()>=cut).map(g=>{
+  return rows.filter(g=>!(g.last&&g.last.done)).filter(g=>!SALES_DONE.includes(g.stage)||new Date(g.last.at).getTime()>=cut).map(g=>{
     const l=g.last||{};
     const item=!cfg.titleMode&&l.item?'['+l.item+'] ':'';
     return{name:g.cust,status:item+String(l.body||'').replace(/\s*\n\s*/g,' / ')};
