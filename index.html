@@ -9123,8 +9123,9 @@ const GQ_CSS=
   '.gq-doc .gq-r{text-align:right}.gq-doc .gq-l{text-align:left}'+
   '.gq-doc .gq-note{text-align:left;vertical-align:top;padding:4px 6px;font-weight:700;line-height:1.5}'+
   '.gq-doc .gq-note textarea{resize:none;height:142px;text-align:left;font-weight:700;line-height:1.5}'+
+  '.gq-doc textarea.gq-spec{overflow-wrap:anywhere;resize:none;overflow:hidden;display:block;line-height:1.35;padding:4px 0;min-height:25px}'+
   '.gq-doc span.gq-print{display:block;white-space:nowrap;overflow:hidden;min-width:0}'+
-  '.gq-doc span.gq-print.gq-ta{white-space:pre-wrap;text-align:left}';
+  '.gq-doc span.gq-print.gq-ta{white-space:pre-wrap;text-align:left;overflow-wrap:anywhere}';
 /* 견적서 — 가격 안내 캡처(카톡·견적서·단가표) → AI로 품목 정리 → 매입단가면 마진 % 붙여서 / 매출단가면 그대로 → 품목 표에 입력 */
 const GQ_AI_SYS='너는 식품회사 구매·영업 담당 보조다. 사진이나 글은 거래처가 보낸 가격 안내(카톡 대화·견적서·단가표 캡처)다. 품목별 가격을 JSON으로만 답한다.\n'+
   '형식: {"supplier":"가격을 보낸 업체명(보이면, 없으면 빈칸)","items":[{"name":"품명","spec":"규격(용량·중량·포장단위)","price":숫자(원 단위 정수, 콤마 없이),"vat":"포함" 또는 "별도" 또는 "","note":"기타 조건"}]}\n'+
@@ -9530,7 +9531,8 @@ function PageGaQuote({user}){
           ...q.items.map((it,i)=>R('tr',{key:i},
             R('td',null,inp(it.d,v=>upItem(i,'d',v))),
             R('td',null,inp(it.name,v=>upItem(i,'name',v))),
-            R('td',null,inp(it.spec,v=>upItem(i,'spec',v),'gq-l')),
+            R('td',null,R('textarea',{value:it.spec||'',rows:1,className:'gq-l gq-spec',onChange:e=>upItem(i,'spec',e.target.value),
+              ref:el=>{if(el){el.style.height='auto';el.style.height=el.scrollHeight+'px';}}})),   /* 규격: 길면 줄바꿈해 다 보이게 */
             R('td',null,inp(it.qty,v=>upItem(i,'qty',v))),
             R('td',null,inp(num(it.amt)?fmt(num(it.amt)):it.amt,v=>upItem(i,'amt',String(v).replace(/[^0-9.\-]/g,'')),'gq-r')),
             R('td',null,inp(String(it.tax||'').trim()!==''?it.tax:(num(it.amt)?fmt(taxOf(it)):''),v=>upItem(i,'tax',v),'gq-r')),
@@ -12746,7 +12748,7 @@ function PageNewProduct({user,mats=[],mode}){
       +'.sup .lb{background:#f7f5fa;font-weight:700;white-space:nowrap}'
       +'.sumb{display:flex;justify-content:space-between;align-items:center;padding:10px 18px;border-bottom:2px solid #2b2b2b;font-size:14px;font-weight:700}'
       +'table.it{width:100%;border-collapse:collapse;font-size:13px}'
-      +'table.it th,table.it td{border:1px solid #888;padding:7px 5px;text-align:center;height:30px}'
+      +'table.it{table-layout:fixed;width:100%}table.it th,table.it td{border:1px solid #888;padding:7px 5px;text-align:center;height:30px;overflow-wrap:anywhere}'
       +'table.it th{background:#f3f1f6}'
       +'.nrow{display:flex;border-top:2px solid #2b2b2b}'
       +'.nl{flex:0 0 64px;display:flex;align-items:center;justify-content:center;font-weight:700;border-right:1px solid #888;font-size:13px}'
@@ -12767,7 +12769,7 @@ function PageNewProduct({user,mats=[],mode}){
       +'<tr><td class="lb">전화번호</td><td>031-794-5071</td><td class="lb">팩스</td><td>031-794-5009</td></tr>'
       +'</table></div></div>'
       +'<div class="sumb"><span>합 계 금 액 (공급가액+세액)</span><span>원정 ( ₩ 0 )</span></div>'
-      +'<table class="it"><tr><th style="width:96px">일자</th><th>품명</th><th>규격</th><th style="width:66px">중량</th><th style="width:92px">공급가액</th><th style="width:54px">세액</th><th style="width:80px">moq</th></tr>'
+      +'<table class="it"><tr><th style="width:88px">일자</th><th style="width:130px">품명</th><th>규격</th><th style="width:60px">중량</th><th style="width:80px">공급가액</th><th style="width:46px">세액</th><th style="width:60px">moq</th></tr>'
       +dataRow+empties+'</table>'
       +'<div class="nrow"><div class="nl">비고</div><div class="nc">'+esc(noteFixed)+'</div></div>'
       +'</div></body></html>';
