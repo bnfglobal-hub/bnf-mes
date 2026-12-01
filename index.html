@@ -13497,6 +13497,16 @@ function HomeSalesProgress({user,type}){
     try{
       const{error}=await sbClient.rpc('update_sales_log',{k:KEY,eid:e.id,entry:null});
       if(error)throw error;
+      /* 진행 중 항목에서 기록을 지웠는데 남은 최신 기록이 예전 '완료 처리' 표시면 완료로 넘어가 버림 →
+         그 묻혀 있던 완료 표시도 함께 지워 진행 중으로 유지 (2026-12-01) */
+      const g0=salesGroup((list||[]).filter(x=>salesCustKey(x)===salesCustKey(e)))[0];
+      const extra=[];
+      if(g0&&!(g0.last&&g0.last.done)&&!e.done){
+        const rest=g0.entries.filter(x=>x.id!==e.id);
+        for(const x of rest){if(x.done===true)extra.push(x);else break;}
+      }
+      for(const x of extra){const r=await sbClient.rpc('update_sales_log',{k:KEY,eid:x.id,entry:null});if(r.error)throw r.error;}
+      if(extra.length)setList(l=>(l||[]).filter(x=>!extra.some(y=>y.id===x.id)));
       onSaved(e,'delete');
     }catch(x){try{bnfToast('삭제하지 못했습니다: '+((x&&x.message)||x));}catch(y){}}
   };
