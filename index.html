@@ -13485,6 +13485,15 @@ function HomeSalesProgress({user,type}){
     try{const{error}=await sbClient.rpc('set_state_key',{k:ORDKEY,v:keys});if(error)throw error;}
     catch(e){try{bnfToast('순서를 저장하지 못했습니다: '+((e&&e.message)||e));}catch(x){}}
   };
+  /* ⤒ 끌어올리기: 그 항목을 목록 맨 위로 (드래그 순서와 같은 bnf_*_order에 저장, 모두 공유) — 2026-12-02 */
+  const moveTop=async(g,ev)=>{
+    const keys=rows.map(x=>x.key).filter(k=>k!==g.key);
+    keys.unshift(g.key);
+    setOrder(keys);
+    try{const box=ev&&ev.currentTarget&&ev.currentTarget.closest('[data-salescroll]');if(box)box.scrollTo({top:0,behavior:'smooth'});}catch(x){}
+    try{const{error}=await sbClient.rpc('set_state_key',{k:ORDKEY,v:keys});if(error)throw error;bnfToast('['+g.cust+'] 맨 위로 올렸습니다');}
+    catch(e){try{bnfToast('순서를 저장하지 못했습니다: '+((e&&e.message)||e));}catch(x){}}
+  };
   const open=g=>{if(sel!==g.key){setSel(g.key);setItemF('');}};
   /* 더블클릭 수정: 작성자 본인 또는 관리자만 */
   const canEdit=e=>{const r=(user&&user.role)||'';if(['superadmin','admin'].includes(r))return true;
@@ -13552,10 +13561,13 @@ function HomeSalesProgress({user,type}){
       !compact&&!narrow&&R('td',{style:{...td,width:170}},R(SalesNext,{date:g.nextDate,todo:g.nextTodo,stage:g.stage})),
       R('td',{style:{...td,width:62,textAlign:'right',whiteSpace:'nowrap'}},
         R('button',{onClick:e=>{e.stopPropagation();setSel(g.key);setItemF('');},'aria-label':g.cust+' 이력 '+g.entries.length+'건 보기',
-          style:{border:'none',background:'none',padding:0,cursor:'pointer',fontFamily:'inherit',fontSize:12.5,fontWeight:700,color:on?'var(--p)':'#5E554D'}},g.entries.length+'건 ›')));
+          style:{border:'none',background:'none',padding:0,cursor:'pointer',fontFamily:'inherit',fontSize:12.5,fontWeight:700,color:on?'var(--p)':'#5E554D'}},g.entries.length+'건 ›'),
+        !showDone&&activeRows[0]&&activeRows[0].key!==g.key&&R('div',{style:{marginTop:6}},
+          R('button',{onClick:e=>{e.stopPropagation();moveTop(g,e);},onDoubleClick:e=>e.stopPropagation(),title:'이 항목을 목록 맨 위로 끌어올립니다','aria-label':g.cust+' 맨 위로 끌어올리기',
+            style:{border:'1px solid #E4DCD4',background:'#fff',borderRadius:6,padding:'2px 7px',cursor:'pointer',fontFamily:'inherit',fontSize:11,fontWeight:700,color:'#7A6F66'}},'⤒ 위로'))));
   };
   /* 목록은 카드 안에서 마우스 휠로 위아래 스크롤 (제목 줄 고정) */
-  const table=R('div',{onDragOver:e=>{if(dragK)e.preventDefault();},onDrop:e=>{if(dragK&&e.target===e.currentTarget){e.preventDefault();dropOn('__end');}},
+  const table=R('div',{'data-salescroll':'1',onDragOver:e=>{if(dragK)e.preventDefault();},onDrop:e=>{if(dragK&&e.target===e.currentTarget){e.preventDefault();dropOn('__end');}},
       style:{overflow:'auto',maxHeight:narrow?'62vh':'min(430px,62vh)',overscrollBehavior:'contain'}},
     R('table',{style:{width:'100%',borderCollapse:'separate',borderSpacing:0,tableLayout:'auto'}},
       R('thead',null,R('tr',null,
