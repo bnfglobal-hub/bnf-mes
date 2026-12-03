@@ -1286,6 +1286,37 @@ function bnfPackKg(name){
   const m=String(name||'').match(/(\d+(?:\.\d+)?)\s*(kg|g)(?![a-z])/i);
   return m?(+m[1])*(m[2].toLowerCase()==='g'?0.001:1):0;
 }
+/* 발주 포장 단위 후보 — 품명 규격에서 읽음 (2026-12-03). 반환: [{v:발주단위 수량, box:박스 여부}], 첫 번째가 기본값
+   [20kg]→20 · [18L=20.19kg]→20.19 · [1kg*12]→1(낱개), 12(박스) · [1kg/25kg]→큰 쪽 25가 기본 · ea 품목은 1개, [160g*40]이면 40개 박스도 */
+function bnfOrderPacks(name,unit){
+  const u=String(unit||'').trim().toLowerCase(),t=String(name||'').replace(/(\d),(?=\d{3})/g,'$1');
+  const isW=u==='kg'||u==='g';
+  if(!isW&&u!=='ea'&&u!=='개')return[];
+  const has=x=>/\d\s*(kg|g)(?![a-z])/i.test(x);
+  const br=(t.match(/\[[^\]]*\]|\([^)]*\)/g)||[]).filter(has);
+  const src=br.length?br[br.length-1].slice(1,-1):(isW?t:'');
+  const one=[],box=[],r3=x=>Math.round(x*1000)/1000;
+  const re=/(\d+(?:\.\d+)?)\s*(kg|g)(?![a-z])(?:\s*[*x×]\s*(\d+)(?!\d*\s*(?:kg|g|cm|mm)))?/gi;let m;
+  while((m=re.exec(src))){
+    const kg=(+m[1])*(m[2].toLowerCase()==='g'?0.001:1),n=+m[3]||0;
+    if(!(kg>0))continue;
+    if(isW){const v=u==='g'?kg*1000:kg;one.push(r3(v));if(n>1)box.push(r3(v*n));}
+    else if(n>1)box.push(n);
+  }
+  if(!isW)one.push(1);
+  one.sort((a,b)=>b-a);
+  const seen=new Set(),out=[];
+  one.forEach(v=>{if(!seen.has(v)){seen.add(v);out.push({v,box:false});}});
+  box.forEach(v=>{if(!seen.has(v)){seen.add(v);out.push({v,box:true});}});
+  return out;
+}
+/* 부족량을 포장 단위로 올림: 20.1kg·20kg 포장 → 40kg. 포장을 모르면 소수 첫째 자리 올림 */
+function bnfOrderQty(short,pack){
+  const s=+short||0;
+  if(!(s>0))return 0;
+  if(!(pack>0))return Math.ceil(s*10-1e-6)/10;
+  return Math.round(Math.ceil(s/pack-1e-6)*pack*1000)/1000;
+}
 /* BOM 1회 생산량 — 제품명 뒤 ']' 다음의 첫 수량: "558kg 배합"→558, "246kg (3배합…)"→246, "1t"→1000, "103kg"→103 (kg 단위) */
 function bnfBatchKg(name){
   const t=String(name||''),i=t.lastIndexOf(']'),tail=i>=0?t.slice(i+1):t;
@@ -18042,20 +18073,37 @@ function PageProd({mats,prods,cats,pqty,setPqty,isAdmin,onConfirmOrder,onOpenImg
   /* 발주방법 더블클릭 편집 → 거래처 CRM 메모로 저장 (양방향 연동) */
   const[ordEdit,setOrdEdit]=useState(null); /* {name,note} */
   /* 📨 발주 메시지: 부족 품목 → 입고 요청일 고르기 → 메시지 자동 작성 → 업무폰 문자 / 카톡으로 보내기 (2026-10-29) */
-  const[poDraft,setPoDraft]=useState(null); /* {code,name,unit,qty,due,sup,tel,text,edited,busy,msg} */
+  /* 같은 매입처의 부족 품목을 한 메시지로 묶고, 수량은 포장 단위로 올림 (2026-12-03) */
+  const[poDraft,setPoDraft]=useState(null); /* {items:[{code,name,unit,short,packs,pack,qty,on}],due,sup,tel,text,edited,busy,msg} */
+  const poPick=d=>d.items.filter(x=>x.on&&+x.qty>0);
+  const poPackTxt=x=>{const n=x.pack>0?(+x.qty)/x.pack:0;return n>0&&x.pack!==1&&Math.abs(n-Math.round(n))<1e-6?' ('+x.pack+x.unit+' × '+Math.round(n)+')':'';};
   const poText=(d)=>{const w=['일','월','화','수','목','금','토'][new Date(d.due+'T00:00:00').getDay()];
-    return msgFill(DEF_PO_TPL,{supplier:d.sup||'',items:'· '+d.name+' '+d.qty+(d.unit||''),due:d.due?(d.due+' ('+w+')'):''});};
+    return msgFill(DEF_PO_TPL,{supplier:d.sup||'',items:poPick(d).map(x=>'· '+x.name+' '+x.qty+(x.unit||'')+poPackTxt(x)).join('\n'),due:d.due?(d.due+' ('+w+')'):''});};
+  const poPackSaved=()=>{try{return JSON.parse(localStorage.getItem('bnf_po_pack')||'{}')||{};}catch(e){return{};}};
   const openPO=(r)=>{
     const s=supOf(r.mat,r.name);
     const tel=(s.contact&&String(s.contact).trim())||(s.name?crmPhoneOf(s.name):'');
-    const short=Math.max(0,r.needed-(+r.stock||0)-incOf(r.code))||r.short;
+    const k=s.name&&!isGenericSup(s.name)?crmNorm(s.name):'';
+    /* 같은 매입처 + 부족 + 아직 발주 체크 안 한 품목 (기타구매·비품, 매입처 미지정은 누른 품목만) */
+    const rows=k&&combined?combined.rows.filter(x=>x.code===r.code||(x.short>0&&!inDone(x.code)&&crmNorm(supOf(x.mat,x.name).name||'')===k)):[r];
+    const saved=poPackSaved();
+    const items=rows.map(x=>{
+      const short=Math.max(0,x.needed-(+x.stock||0)-incOf(x.code))||x.short;
+      const packs=bnfOrderPacks(x.name,x.unit);
+      const pack=packs.some(p=>p.v===saved[x.code])?saved[x.code]:(packs[0]?packs[0].v:0);
+      return{code:x.code,name:x.name,unit:x.unit||'',short,packs,pack,qty:bnfOrderQty(short,pack),on:true};
+    });
     const dt=new Date(Date.now()+9*3600e3+2*86400e3);
-    const d={code:r.code,name:r.name,unit:r.unit,qty:Math.ceil(short*10)/10,due:dt.toISOString().slice(0,10),sup:s.name||'',tel:tel||'',edited:false,busy:'',msg:''};
+    const d={items,due:dt.toISOString().slice(0,10),sup:s.name||'',tel:tel||'',edited:false,busy:'',msg:''};
     d.text=poText(d);setPoDraft(d);
   };
   const poSet=(k,v)=>setPoDraft(p=>{const n=Object.assign({},p,{[k]:v,msg:''});if(k!=='text'&&!n.edited)n.text=poText(n);if(k==='text')n.edited=true;return n;});
-  const poDone=(how)=>{const d=poDraft;setIncoming(d.code,String(d.qty));setPoDraft(null);bnfToast(how+' — 입고예정 '+d.qty+(d.unit||'')+' 반영');};
-  const poSms=async()=>{const d=poDraft;const to=String(d.tel||'').replace(/[^0-9]/g,'');
+  /* 품목 줄을 바꾸면 메시지도 다시 작성 (직접 고친 글과 실제 품목이 어긋나지 않게) */
+  const poItem=(code,ch)=>setPoDraft(p=>{const n=Object.assign({},p,{items:p.items.map(x=>x.code===code?Object.assign({},x,ch):x),msg:'',edited:false});n.text=poText(n);return n;});
+  const poPack=(x,v)=>{try{const m=poPackSaved();m[x.code]=v;localStorage.setItem('bnf_po_pack',JSON.stringify(m));}catch(e){}poItem(x.code,{pack:v,qty:bnfOrderQty(x.short,v)});};
+  const poEmpty=()=>{if(poPick(poDraft).length)return false;setPoDraft(p=>Object.assign({},p,{msg:'발주할 품목을 하나 이상 체크하세요'}));return true;};
+  const poDone=(how)=>{const l=poPick(poDraft);l.forEach(x=>setIncoming(x.code,String(x.qty)));setPoDraft(null);bnfToast(how+' — '+l.length+'개 품목');};
+  const poSms=async()=>{const d=poDraft;if(poEmpty())return;const to=String(d.tel||'').replace(/[^0-9]/g,'');
     if(to.length<9){setPoDraft(p=>Object.assign({},p,{msg:'휴대폰 번호를 확인하세요'}));return;}
     setPoDraft(p=>Object.assign({},p,{busy:'보내는 중…',msg:''}));
     try{const j=await msgHub('send',{ch:'phone_sms',to,text:d.text,name:d.sup,customer:d.sup,by:'원료 발주'});
@@ -18064,7 +18112,7 @@ function PageProd({mats,prods,cats,pqty,setPqty,isAdmin,onConfirmOrder,onOpenImg
     }catch(e){setPoDraft(p=>Object.assign({},p,{busy:'',msg:'❌ '+(e.message||e)}));}
   };
   /* 카톡은 먼저 말을 걸 수 없어서: 휴대폰은 공유창 → 카카오톡 → 공급처 방, PC는 복사 후 카톡 창에 붙여넣기 */
-  const poKakao=async()=>{const d=poDraft;
+  const poKakao=async()=>{const d=poDraft;if(poEmpty())return;
     if(navigator.share&&matchMedia('(max-width:900px)').matches){try{await navigator.share({text:d.text});poDone('💬 카톡 공유');}catch(e){}return;}
     bnfCopy(d.text,'발주 메시지 복사됨 — 카톡 '+(d.sup||'공급처')+' 방에 붙여넣고 보내세요');poDone('💬 카톡용 복사');
   };
@@ -18621,18 +18669,27 @@ function PageProd({mats,prods,cats,pqty,setPqty,isAdmin,onConfirmOrder,onOpenImg
           ?'기타구매(비품) 같은 묶음 매입처라 이 품목에만 저장됩니다. 다른 품목에는 영향이 없습니다.'
           :'저장하면 거래처 CRM의 메모에도 그대로 반영됩니다.')
     ),
-    poDraft&&R(Modal2,{title:'📨 발주 메시지 · '+(poDraft.sup||'공급처 미지정'),onClose:()=>setPoDraft(null),size:520,
+    poDraft&&R(Modal2,{title:'📨 발주 메시지 · '+(poDraft.sup||'공급처 미지정'),onClose:()=>setPoDraft(null),size:600,
       footer:R('div',{style:{display:'flex',gap:8,width:'100%'}},
         R('button',{className:'btn bs',onClick:()=>setPoDraft(null),style:{flex:1}},'취소'),
         R('button',{className:'btn bs',disabled:!!poDraft.busy,onClick:poKakao,style:{flex:2,background:'#FEE500',borderColor:'#FEE500',color:'#3C1E1E',fontWeight:800}},'💬 카톡으로'),
         R('button',{className:'btn bp',disabled:!!poDraft.busy,onClick:poSms,style:{flex:2}},poDraft.busy||'📱 문자 보내기'))},
       R('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}},
         R('div',{className:'fr'},R('label',{className:'lbl'},'입고 요청일'),R('input',{type:'date',className:'inp',value:poDraft.due,onChange:e=>poSet('due',e.target.value)})),
-        R('div',{className:'fr'},R('label',{className:'lbl'},'수량 ('+(poDraft.unit||'')+')'),R('input',{type:'number',className:'inp',value:poDraft.qty,min:0,onChange:e=>poSet('qty',e.target.value)})),
         R('div',{className:'fr'},R('label',{className:'lbl'},'공급처'),R('input',{className:'inp',value:poDraft.sup,onChange:e=>poSet('sup',e.target.value)})),
         R('div',{className:'fr'},R('label',{className:'lbl'},'휴대폰 (문자용)'),R('input',{className:'inp',value:poDraft.tel,placeholder:'010-0000-0000',onChange:e=>poSet('tel',e.target.value)}))),
+      R('div',{className:'fr'},R('label',{className:'lbl'},'발주 품목 '+poPick(poDraft).length+'개 (포장 단위로 올림)'),
+        R('div',{style:{border:'1px solid var(--bd)',borderRadius:10,maxHeight:250,overflowY:'auto'}},
+          ...poDraft.items.map((x,i)=>R('div',{key:x.code,style:{display:'flex',flexWrap:'wrap',alignItems:'center',gap:8,padding:'8px 10px',borderTop:i?'1px solid #F0ECE8':'none',opacity:x.on?1:.5}},
+            R('input',{type:'checkbox',checked:x.on,'aria-label':x.name+' 발주에 넣기',onChange:e=>poItem(x.code,{on:e.target.checked}),style:{width:18,height:18,flexShrink:0,accentColor:'var(--p)'}}),
+            R('div',{style:{flex:'1 1 200px',minWidth:0,fontSize:12.5,fontWeight:700,lineHeight:1.4,overflowWrap:'anywhere'}},x.name,
+              R('div',{style:{fontSize:11,fontWeight:500,color:'#B91C1C'}},'부족 '+fmtQ(x.short)+x.unit)),
+            x.packs.length>0&&R('select',{className:'inp',value:x.pack,'aria-label':x.name+' 포장 단위',onChange:e=>poPack(x,+e.target.value),style:{width:128,padding:'6px 8px',fontSize:12}},
+              ...x.packs.map(p=>R('option',{key:p.v,value:p.v},p.v+x.unit+(p.box?' (박스)':' 단위')))),
+            R('input',{type:'number',className:'inp',min:0,value:x.qty,'aria-label':x.name+' 발주 수량',onChange:e=>poItem(x.code,{qty:e.target.value}),style:{width:84,padding:'6px 8px',fontSize:13,fontWeight:700,textAlign:'right'}}),
+            R('span',{style:{fontSize:12,width:18}},x.unit))))),
       R('div',{className:'fr'},R('label',{className:'lbl'},'메시지 (자동 작성 · 고쳐도 됩니다)'),
-        R('textarea',{className:'inp',value:poDraft.text,onChange:e=>poSet('text',e.target.value),style:{minHeight:150}})),
+        R('textarea',{className:'inp',value:poDraft.text,onChange:e=>poSet('text',e.target.value),style:{minHeight:200}})),
       poDraft.msg&&R('div',{style:{fontSize:12,color:'#B91C1C',fontWeight:700}},poDraft.msg),
       R('div',{style:{fontSize:11,color:'var(--tm)',lineHeight:1.6}},'📱 문자: 업무폰(BNF 업무폰 앱)이 1분 안에 보냅니다.  💬 카톡: 휴대폰에서는 공유창에서 카카오톡 → 공급처 방, PC에서는 복사된 내용을 카톡 방에 붙여넣으세요. 보내면 입고예정 수량이 자동 입력됩니다.')
     ),

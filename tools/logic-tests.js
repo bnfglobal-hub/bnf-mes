@@ -140,6 +140,29 @@ function eq(name, actual, expected) {
   eq('주기 0으로 변경 → 발생 시', safetyStatus(D, { cycleM: 0 }, [{ k: 'a', date: '2026-03-10' }], T).st, 'event');
 }
 
+/* ── 원료 발주: 포장 단위 인식·올림 (bnfOrderPacks / bnfOrderQty) ── */
+{
+  const code = extract('function bnfOrderPacks(name,unit){', 'return Math.round(Math.ceil(s/pack-1e-6)*pack*1000)/1000;\n}');
+  const { P, Q } = new Function(code + '\nreturn {P:bnfOrderPacks,Q:bnfOrderQty};')();
+  const v = (n, u) => P(n, u).map(x => x.v);
+  eq('20kg 포장', v('대상/아세틸아디핀산이전분(변성전분)[20kg]', 'kg'), [20]);
+  eq('낱개 우선·박스 선택', v('농심/혼다시[1kg*12개]', 'kg'), [1, 12]);
+  eq('규격 둘이면 큰 쪽', v('백설/다시다(쇠고기)[1kg/25kg]', 'kg'), [25, 1]);
+  eq('리터=kg 환산', v('미향[18L=21.38kg]', 'kg'), [21.38]);
+  eq('리터=kg 박스', v('참진기름[1.8L=1.56kg*12]', 'kg'), [1.56, 18.72]);
+  eq('콤마·톤백', v('샘표/양조간장501(톤백)[1,000L=1160kg]', 'kg'), [1160]);
+  eq('g 규격', v('월계수잎[230g*6]', 'kg'), [0.23, 1.38]);
+  eq('대괄호 없는 규격', v('화미 고백당 14kg', 'kg'), [14]);
+  eq('규격 없음', v('야채/대파[kg]', 'kg'), []);
+  eq('ea 품목', v('라멘면[130g*50]', 'ea'), [1, 50]);
+  eq('포장지 치수는 무시', v('내포장지/무지삼방분리배출/1kg[210*250]', 'ea'), [1]);
+  eq('20.1kg → 40kg', Q(20.1, 20), 40);
+  eq('딱 맞으면 그대로', Q(20, 20), 20);
+  eq('19.78kg → 20kg', Q(19.78, 20), 20);
+  eq('소수 포장 올림', Q(3, 1.56), 3.12);
+  eq('포장 모름', Q(19.78, 0), 19.8);
+}
+
 console.log(failures === 0
   ? '✅ 로직 테스트 통과 (' + passes + '건)'
   : '❌ 로직 테스트 실패 ' + failures + '건 / 통과 ' + passes + '건');
