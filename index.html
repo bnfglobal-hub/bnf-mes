@@ -17988,7 +17988,7 @@ function WorkOrderImgModal({data,onClose}){
 }
 
 /* ────── PAGE: 생산계획 ────── */
-function PageProd({mats,prods,cats,pqty,setPqty,isAdmin,onConfirmOrder,onOpenImg,onOpenBOM,onSetProds,onAddMat,hqItems}){
+function PageProd({mats,prods,cats,pqty,setPqty,isAdmin,onConfirmOrder,onOpenImg,onOpenBOM,onSetProds,onAddMat,onUpdMat,hqItems}){
   const[confirmData,setConfirmData]=useState(null);
   const[woModal,setWoModal]=useState(null);   /* 작업지시서 이미지 모달 {prod,qty} */
   const[bomEdit,setBomEdit]=useState(null);   /* 원료 발주에서 바로 BOM 수정 {prod} */
@@ -18200,6 +18200,16 @@ function PageProd({mats,prods,cats,pqty,setPqty,isAdmin,onConfirmOrder,onOpenImg
     if(own)return{name:own,price:+m.price||0,lead:m.lead||3,contact:m.contact||'',from:'stock'};
     return{name:'',price:+m.price||0,lead:m.lead||3,contact:m.contact||'',from:''};
   };
+  /* 매입처 연결: 재고에 매입처가 없는 원재료를 소요량 표에서 바로 연결 (2026-12-04) — 저장 위치는 재고 관리의 매입처(supplier) */
+  const[supEdit,setSupEdit]=useState(null); /* {code,v} */
+  const supChoices=useMemo(()=>{const set=new Set();
+    (mats||[]).forEach(m=>{const v=(m.supplier||'').trim();if(v)set.add(v);});
+    if(buyHist)Object.values(buyHist).forEach(h=>{const v=h&&(h.latestSupplier||'').trim();if(v)set.add(v);});
+    return [...set].sort((a,b)=>a.localeCompare(b,'ko'));},[mats,buyHist]);
+  const saveSup=(r,v)=>{const name=String(v||'').trim();setSupEdit(null);
+    if(!r.mat||!r.mat.id||!onUpdMat){alert('재고 목록에 없는 원재료라 매입처를 저장할 수 없습니다. 재고 관리에서 먼저 등록해 주세요.');return;}
+    if(name===(r.mat.supplier||'').trim())return;
+    onUpdMat(r.mat.id,'supplier',name);try{bnfToast(name?('매입처 연결: '+name):'매입처 연결 해제');}catch(e){}};
   const[showAllFor,setShowAllFor]=useState({}); /* {prodId: true} - 충분한 원재료도 모두 보기 */
   const[showAllCombined,setShowAllCombined]=useState(false);
   /* 발주 체크: 체크 시각을 저장하고 7일 지나면 자동 해제 — 예전에 체크해 둔 품목이
@@ -18489,7 +18499,20 @@ function PageProd({mats,prods,cats,pqty,setPqty,isAdmin,onConfirmOrder,onOpenImg
                 title:s.name
                   ?(s.name+(s.contact?(' · '+s.contact):'')+(s.from==='buy'?(' · 매입내역 '+fDate(s.date)+' 기준'):'')+(s.price?(' · 단가 '+s.price.toLocaleString()+'원'):''))
                   :'매입처 정보 없음 (이카운트 매입내역이 쌓이면 자동 표시 · 없으면 재고 관리 입력값)'},
-                R('div',{style:{fontWeight:600,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},s.name||'-'),
+                supEdit&&supEdit.code===r.code
+                  ?R('div',{className:'no-capture',style:{display:'flex',gap:4,alignItems:'center'},onClick:e=>e.stopPropagation()},
+                    R('input',{autoFocus:true,list:'bnf-sup-list',value:supEdit.v,placeholder:'매입처 검색·입력',
+                      onChange:e=>setSupEdit({code:r.code,v:e.target.value}),
+                      onKeyDown:e=>{if(e.key==='Enter'){e.preventDefault();saveSup(r,supEdit.v);}else if(e.key==='Escape')setSupEdit(null);},
+                      style:{flex:1,minWidth:0,border:'1px solid #F5C9B3',borderRadius:6,padding:'4px 6px',fontSize:'0.92em',fontFamily:'inherit'}}),
+                    R('button',{onClick:()=>saveSup(r,supEdit.v),style:Object.assign({},CBTN,{color:'#fff',background:'var(--p)',borderColor:'var(--p)'})},'저장'),
+                    R('button',{onClick:()=>setSupEdit(null),style:CBTN},'취소'),
+                    R('datalist',{id:'bnf-sup-list'},supChoices.map(n=>R('option',{key:n,value:n}))))
+                  :R('div',{style:{display:'flex',alignItems:'center',gap:5,minWidth:0}},
+                    R('div',{style:{fontWeight:600,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',minWidth:0}},s.name||'-'),
+                    s.from!=='buy'&&r.mat&&onUpdMat&&R('button',{className:'no-capture',onClick:e=>{e.stopPropagation();setSupEdit({code:r.code,v:s.name||''});},
+                      title:s.name?'매입처 변경 (재고 관리의 매입처로 저장)':'매입처 연결 (재고 관리의 매입처로 저장)',
+                      style:Object.assign({},CBTN,{whiteSpace:'nowrap',color:s.name?'#7A7068':'#2563EB',borderColor:s.name?'#E9E2DC':'#BFDBFE',background:s.name?'#fff':'#EFF6FF'})},s.name?'✎':'🔗 매입처 연결')),
                 (s.from==='buy'||(r.short>0&&!ordered))&&R('div',{style:{display:'flex',alignItems:'center',gap:5,marginTop:3}},
                   s.from==='buy'&&R('span',{style:{fontSize:'0.78em',color:'#2563EB',background:'#EFF6FF',borderRadius:5,padding:'1px 5px',whiteSpace:'nowrap'}},'매입내역'),
                   r.short>0&&!ordered&&R('button',{className:'no-capture',onClick:e=>{e.stopPropagation();openPO(r);},title:'입고 요청일을 고르면 발주 메시지를 만들어 문자·카톡으로 보냅니다',
@@ -18723,7 +18746,7 @@ const MSG_ST={new:['접수 대기','#f59e0b'],confirmed:['확정','#10b981'],rej
 /* 모든 고정 문자 양식 앞 인사말 (2026-10-29) */
 const MSG_GREET='안녕하세요.\n(주)비엔에프글로벌 이선 입니다.\n\n';
 const DEF_CONFIRM_TPL=MSG_GREET+'[B&F글로벌] {customer}님 주문이 확정되었습니다.\n{items}\n{due}감사합니다.';
-const DEF_PO_TPL=MSG_GREET+'{items}\n입고요청일 회신 부탁드립니다.';
+const DEF_PO_TPL=MSG_GREET+'{items}\n입고가능일정 회신 부탁드립니다.';
 const msgFill=(tpl,v)=>String(tpl||'').replace(/\{(\w+)\}/g,(_,k)=>v[k]==null?'':v[k]);
 const msgItemsLine=(items)=>(items||[]).map(i=>'· '+(i.matched||i.name)+(i.qty?' '+i.qty+(i.unit||''):'')).join('\n');
 const msgAgo=(ts)=>{const s=(Date.now()-Date.parse(ts))/1000;if(!(s>=0))return'';if(s<60)return'방금';if(s<3600)return Math.floor(s/60)+'분 전';if(s<86400)return Math.floor(s/3600)+'시간 전';return new Date(ts).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});};
@@ -29406,7 +29429,7 @@ function App(){
     if(page==='inv')return R(PageInv,{...p,onUpd:updMat,onAdd:()=>{const n=prompt('새 품목명:');if(n)setMats(prev=>[...prev,{id:uid(),c:'N'+uid(),g:cats[0]||'원재료',n,u:'kg',s:0,mu:0,supplier:'',contact:'',lead:3,price:0,addedAt:Date.now()}]);},onDel:id=>setMats(p=>p.filter(m=>m.id!==id)),parseXL,fRef});
     if(page==='hq')return R(PageHQ,{mats,hqItems,rk,onUpdHQ:(id,k,v)=>setHqItems(p=>p.map(h=>h.id===id?{...h,[k]:v}:h)),onAddHQ:item=>{if(!hqItems.find(h=>h.matCode===item.matCode))setHqItems(p=>[...p,item]);},onDelHQ:id=>setHqItems(p=>p.filter(h=>h.id!==id)),onUpdMat:updMat,prods,onSetPqty:(pid,b)=>setPqtyUser(pv=>({...pv,[pid]:b})),onPlanOrder:(pid,q)=>{setPqtyUser(pv=>({...pv,[pid]:String(q)}));setPage('prod');try{bnfToast('생산계획에 '+q+' 담음 — 원료 발주 확인');}catch(e){}}});
     if(page==='bom')return R(PageBOM,{mats,prods,cats,isAdmin,onSetProds:setProds,onOpenModal:()=>setBomModal(true),onAddMat:addMatQuick});
-    if(page==='prod')return R(PageProd,{hqItems,mats,prods,cats,pqty,setPqty:setPqtyUser,isAdmin,onConfirmOrder:newOrders=>setOrders(p=>[...p,...newOrders]),onOpenImg:d=>setImgModal(d),onOpenBOM:()=>{setPage('bom');setBomModal(true);},onSetProds:setProds,onAddMat:addMatQuick});
+    if(page==='prod')return R(PageProd,{hqItems,mats,prods,cats,pqty,setPqty:setPqtyUser,isAdmin,onConfirmOrder:newOrders=>setOrders(p=>[...p,...newOrders]),onOpenImg:d=>setImgModal(d),onOpenBOM:()=>{setPage('bom');setBomModal(true);},onSetProds:setProds,onAddMat:addMatQuick,onUpdMat:updMat});
     if(page==='prodResult')return R(PageProdResult,{user,prods,mats});
     if(page==='expiry')return R(PageExpiry,{user,prods});
     if(page==='shipment')return R(PageShipment,{user,prods});
