@@ -18078,7 +18078,7 @@ function PageProd({mats,prods,cats,pqty,setPqty,isAdmin,onConfirmOrder,onOpenImg
   const poPick=d=>d.items.filter(x=>x.on&&+x.qty>0);
   const poPackTxt=x=>{const n=x.pack>0?(+x.qty)/x.pack:0;return n>0&&x.pack!==1&&Math.abs(n-Math.round(n))<1e-6?' ('+x.pack+x.unit+' × '+Math.round(n)+')':'';};
   const poText=(d)=>{const w=['일','월','화','수','목','금','토'][new Date(d.due+'T00:00:00').getDay()];
-    return msgFill(DEF_PO_TPL,{supplier:d.sup||'',items:poPick(d).map(x=>'· '+x.name+' '+x.qty+(x.unit||'')+poPackTxt(x)).join('\n'),due:d.due?(d.due+' ('+w+')'):''});};
+    return msgFill(DEF_PO_TPL,{supplier:d.sup||'',items:poPick(d).map(x=>'· '+(String(x.name||'').replace(/\s*\[[^\]]*\]\s*/g,' ').trim()||x.name)+' '+x.qty+(x.unit||'')).join('\n'),due:d.due?(d.due+' ('+w+')'):''});};
   const poPackSaved=()=>{try{return JSON.parse(localStorage.getItem('bnf_po_pack')||'{}')||{};}catch(e){return{};}};
   const openPO=(r)=>{
     const s=supOf(r.mat,r.name);
@@ -18715,7 +18715,7 @@ const MSG_ST={new:['접수 대기','#f59e0b'],confirmed:['확정','#10b981'],rej
 /* 모든 고정 문자 양식 앞 인사말 (2026-10-29) */
 const MSG_GREET='안녕하세요.\n(주)비엔에프글로벌 이선 입니다.\n\n';
 const DEF_CONFIRM_TPL=MSG_GREET+'[B&F글로벌] {customer}님 주문이 확정되었습니다.\n{items}\n{due}감사합니다.';
-const DEF_PO_TPL=MSG_GREET+'{items}\n입고 요청일: {due}\n입고요청일 확인 회신 부탁드립니다.';
+const DEF_PO_TPL=MSG_GREET+'{items}\n입고요청일 확인 회신 부탁드립니다.';
 const msgFill=(tpl,v)=>String(tpl||'').replace(/\{(\w+)\}/g,(_,k)=>v[k]==null?'':v[k]);
 const msgItemsLine=(items)=>(items||[]).map(i=>'· '+(i.matched||i.name)+(i.qty?' '+i.qty+(i.unit||''):'')).join('\n');
 const msgAgo=(ts)=>{const s=(Date.now()-Date.parse(ts))/1000;if(!(s>=0))return'';if(s<60)return'방금';if(s<3600)return Math.floor(s/60)+'분 전';if(s<86400)return Math.floor(s/3600)+'시간 전';return new Date(ts).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});};
