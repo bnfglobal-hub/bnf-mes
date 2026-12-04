@@ -17336,6 +17336,7 @@ function BOMModal({mats,cats,editProd,onSave,onClose,onAddMat}){
   const[pSearch,setPSearch]=useState('');
   const[showPD,setShowPD]=useState(false);
   const[editIdx,setEditIdx]=useState(null);
+  const[bomDrag,setBomDrag]=useState(null); /* 추가된 원재료 끌어서 순서 변경 중인 행 번호 */
   const[newMat,setNewMat]=useState(null); /* 신규 원재료 등록 폼 */
   const fl=useMemo(()=>{
     if(!search)return[];
@@ -17498,8 +17499,15 @@ function BOMModal({mats,cats,editProd,onSave,onClose,onAddMat}){
         ),
         bom.length>0&&R('div',null,
           R('div',{style:{fontSize:11,color:'#6E645C',marginBottom:5}},'추가된 원재료 '+bom.length+'종'),
-          bom.map((b,bi)=>R('div',{key:b.c,style:{background:'#FBFAF8',borderRadius:8,marginBottom:5,border:'1px solid #E9E2DC',overflow:'hidden'}},
+          bom.map((b,bi)=>R('div',{key:b.c,'data-bom-row':bi,style:{background:bomDrag===bi?'#FFF4EE':'#FBFAF8',borderRadius:8,marginBottom:5,border:'1px solid '+(bomDrag===bi?'#D94F1E':'#E9E2DC'),overflow:'hidden',boxShadow:bomDrag===bi?'0 4px 12px rgba(0,0,0,.12)':'none'}},
             R('div',{style:{display:'flex',alignItems:'center',gap:7,padding:'8px 10px',cursor:'pointer'},onClick:()=>setEditIdx(editIdx===bi?null:bi)},
+              /* 끌기 손잡이 — 마우스·터치 모두(pointer 이벤트), 손잡이를 잡고 위아래로 끌면 순서가 바뀐다 */
+              R('span',{title:'끌어서 순서 변경','aria-label':'끌어서 순서 변경',onClick:e=>e.stopPropagation(),
+                onPointerDown:e=>{e.preventDefault();e.stopPropagation();try{e.currentTarget.setPointerCapture(e.pointerId);}catch(_){}setEditIdx(null);setBomDrag(bi);},
+                onPointerMove:e=>{if(bomDrag===null)return;const el=document.elementFromPoint(e.clientX,e.clientY);const row=el&&el.closest('[data-bom-row]');if(!row)return;const to=+row.getAttribute('data-bom-row');
+                  if(to!==bomDrag&&to>=0){const from=bomDrag;setBom(p=>{const a=[...p];const[m]=a.splice(from,1);a.splice(to,0,m);return a;});setBomDrag(to);}},
+                onPointerUp:()=>setBomDrag(null),onPointerCancel:()=>setBomDrag(null),
+                style:{cursor:bomDrag===bi?'grabbing':'grab',touchAction:'none',userSelect:'none',color:'#B5AAA0',fontSize:16,lineHeight:1,padding:'4px 2px',margin:'-4px 0'}},'⠿'),
               R(Bdg,{g:b.g,sm:true}),
               R('input',{value:b.name,onChange:e=>{e.stopPropagation();setBom(p=>p.map((x,i)=>i===bi?{...x,name:e.target.value}:x));},onClick:e=>e.stopPropagation(),style:{flex:1,border:'none',background:'transparent',fontSize:12,fontWeight:500,padding:0,minWidth:0}}),
               R('input',{type:'number',min:'0',step:'0.001',value:amts[b.c]||'','data-bom-amt-idx':bi,onChange:e=>setAmts(p=>({...p,[b.c]:e.target.value})),onClick:e=>e.stopPropagation(),onKeyDown:e=>{
