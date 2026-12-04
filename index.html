@@ -28261,23 +28261,23 @@ function PageShipSort({mats,hqItems}){
             }),
             R('div',{className:'card',style:{marginTop:4,maxWidth:960}},
               R('div',{style:{fontSize:12,fontWeight:700,marginBottom:8}},'제품 총수량 ('+(date||'미정')+' · 전 센터 합계) · 현재고 비교'),
-              R('div',{className:'hscroll'},R('div',{style:{minWidth:700}},
+              R('div',{className:'hscroll'},R('div',{style:{minWidth:920}},
               ...Object.entries(pt).map(([name,t])=>{
                 const st=findStock(name);
                 const enough=st?st.stock>=t:null;
                 const isManual=st&&/수동/.test(st.source);
-                return R('div',{key:name,style:{display:'grid',gridTemplateColumns:'200px 112px minmax(0,1fr) 60px',columnGap:'12px',alignItems:'center',padding:'6px 0',borderBottom:'1px solid #F4F1EE',fontSize:12}},
+                const numC={whiteSpace:'nowrap',textAlign:'right',fontVariantNumeric:'tabular-nums'};
+                const wk=st?workableOfCode(st.code):null;
+                return R('div',{key:name,style:{display:'grid',gridTemplateColumns:'200px 104px 104px 116px 132px 18px 92px 60px',columnGap:'10px',alignItems:'center',padding:'6px 0',borderBottom:'1px solid #F4F1EE',fontSize:12}},
                   R('span',{style:{fontWeight:600,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'},title:st&&st.matchedName?('연결: '+st.matchedName+(isManual?' (수동)':'')):''},name),
-                  R('span',{style:{fontWeight:700,color:'var(--p)',whiteSpace:'nowrap',textAlign:'right'}},fN(t),' ea 필요'),
-                  st
-                    ? R('span',{style:{fontSize:11,display:'flex',flexWrap:'wrap',alignItems:'center',rowGap:2,minWidth:0}},
-                        R('span',{style:{color:'#6E645C',whiteSpace:'nowrap'}},'재고 ',fN(st.stock),st.unit),
-                        R('span',{style:{marginLeft:6,color:st.stock-t<0?'#B91C1C':'#2B211B',fontWeight:700},title:'현재고 - 출고 수량'},'→ 잔여 ',fN(st.stock-t),st.unit),
-                        (()=>{const wk=workableOfCode(st.code);return wk===null?null:R('span',{style:{marginLeft:6,color:'#15803D',fontWeight:700},title:'주요 반제품 재고 기준 작업 가능 수량 (완제품 재고 현황과 동일)'},'· 작업가능 ',fN(wk),'ea');})(),
-                        isManual&&R('span',{style:{marginLeft:4,fontSize:9,color:'#9333EA',fontWeight:700}},'🔗'),
-                        R('span',{style:{marginLeft:6,padding:'2px 8px',borderRadius:10,background:enough?'#DCFCE7':'#FEE2E2',color:enough?'#15803D':'#B91C1C',fontWeight:700,fontSize:10}},enough?'✓ 충분':'⚠ 부족 '+fN(t-st.stock))
-                      )
-                    : R('span',{style:{fontSize:10,color:'#9A9088'}},'재고정보없음'),
+                  R('span',{style:{...numC,fontWeight:700,color:'var(--p)'}},fN(t),' ea 필요'),
+                  ...(st?[
+                    R('span',{style:{...numC,fontSize:11,color:'#6E645C'}},'재고 ',fN(st.stock),st.unit),
+                    R('span',{style:{...numC,fontSize:11,color:st.stock-t<0?'#B91C1C':'#2B211B',fontWeight:700},title:'현재고 - 출고 수량'},'→ 잔여 ',fN(st.stock-t),st.unit),
+                    wk===null?R('span',{style:{fontSize:11,color:'#C4BBB3',textAlign:'right'}},'—'):R('span',{style:{...numC,fontSize:11,color:'#15803D',fontWeight:700},title:'주요 반제품 재고 기준 작업 가능 수량 (완제품 재고 현황과 동일)'},'작업가능 ',fN(wk),'ea'),
+                    R('span',{style:{fontSize:9,color:'#9333EA',fontWeight:700,textAlign:'center'}},isManual?'🔗':''),
+                    R('span',{style:{justifySelf:'start',padding:'2px 8px',borderRadius:10,background:enough?'#DCFCE7':'#FEE2E2',color:enough?'#15803D':'#B91C1C',fontWeight:700,fontSize:10,whiteSpace:'nowrap'}},enough?'✓ 충분':'⚠ 부족 '+fN(t-st.stock))
+                  ]:[R('span',{style:{gridColumn:'3 / 8',fontSize:10,color:'#9A9088'}},'재고정보없음')]),
                   R('button',{className:'no-capture',onClick:()=>{setLinkSearch(String(name).replace(/\[[^\]]*\]/g,'').trim());setLinkTarget(name);},
                     style:{border:'1px solid #E9E2DC',background:st?'#fff':'#FFF7ED',color:st?'#9A9088':'var(--p)',borderRadius:8,padding:'2px 8px',fontSize:10,fontWeight:700,cursor:'pointer',whiteSpace:'nowrap'},
                     title:'재고 항목 직접 연결'},st?'재연결':'🔗 연결')
