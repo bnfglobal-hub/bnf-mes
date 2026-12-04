@@ -13446,6 +13446,59 @@ function SalesInlineComposer({cfg,user,grp,itemF,onSaved}){
         style:{background:'var(--p)',color:'#fff',border:'none',borderRadius:7,padding:'7px 14px',fontSize:12.5,fontWeight:700,cursor:busy?'default':'pointer',fontFamily:'inherit',whiteSpace:'nowrap',opacity:busy?.6:1}},busy?'저장 중…':'저장')),
     err&&R('div',{role:'alert',style:{marginTop:6,fontSize:12,color:'#B91C1C',fontWeight:600}},err));
 }
+/* 카드 맨 위 빠른 입력 줄 (2026-12-04) — 거래처(제목)·내용만 쓰고 Enter로 바로 저장.
+   이미 있는 거래처/제목이면 그 항목의 품목·단계를 이어받아 덧붙이고, 없으면 새 항목으로 생성 */
+function SalesQuickAdd({cfg,user,groups,onSaved,narrow}){
+  const[name,setName]=useState('');
+  const[body,setBody]=useState('');
+  const[custs,setCusts]=useState(null);
+  const[busy,setBusy]=useState(false);
+  const[err,setErr]=useState('');
+  const bodyRef=useRef(null);
+  const loadCusts=()=>{if(cfg.titleMode||custs)return;setCusts([]);
+    sbClient.from('app_state').select('v:state_data->ecount_customers').eq('id',4).maybeSingle()
+      .then(({data})=>setCusts(((data&&data.v&&data.v.list)||[]).filter(c=>c&&c.name))).catch(()=>{});};
+  const norm=s=>String(s||'').replace(/\s/g,'').toLowerCase();
+  const opts=useMemo(()=>{const m=new Map();(groups||[]).forEach(g=>m.set(norm(g.cust),g.cust));
+    (custs||[]).forEach(c=>{if(!m.has(norm(c.name)))m.set(norm(c.name),c.name);});return [...m.values()];},[groups,custs]);
+  const save=async()=>{
+    if(busy)return;
+    const nm0=name.trim();
+    if(!nm0){setErr(cfg.titleMode?'제목을 입력해 주세요.':'거래처를 입력해 주세요.');return;}
+    if(!body.trim()){setErr('내용을 입력해 주세요.');bodyRef.current&&bodyRef.current.focus();return;}
+    setBusy(true);setErr('');
+    const g=(groups||[]).find(x=>norm(x.cust)===norm(nm0));
+    const ec=!g&&(custs||[]).find(c=>norm(c.name)===norm(nm0));
+    const last=g&&g.entries.find(e=>!e.done)||null;
+    const nm=String((user&&user.name)||'').trim(),pos=String((user&&user.position)||'').trim();
+    const entry={id:'sl'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),
+      cust:g?g.cust:(ec?ec.name:nm0),custCode:g?(g.custCode||''):(ec?(ec.code||''):''),item:last?(last.item||''):'',body:body.trim(),
+      stage:salesStageDefault(cfg,last&&last.stage),nextDate:'',nextTodo:'',
+      by:(pos&&!nm.endsWith(pos))?nm+' '+pos:nm,byId:(user&&user.id)||'',at:new Date().toISOString()};
+    try{
+      const{error}=await sbClient.rpc('append_sales_log',{k:cfg.key,entry});
+      if(error)throw error;
+      setName('');setBody('');setBusy(false);
+      onSaved(entry,'inline');
+    }catch(e){setErr('저장하지 못했습니다: '+((e&&e.message)||e));setBusy(false);}
+  };
+  const inp={boxSizing:'border-box',padding:'8px 10px',fontSize:13.5,border:'1px solid #E4DCD4',borderRadius:8,fontFamily:'inherit',background:'#fff',color:'var(--t)',minWidth:0};
+  const lid='sl-quick-'+cfg.type;
+  return R('div',{style:{margin:'4px 0 10px'}},
+    R('div',{style:{display:'flex',gap:6,flexWrap:narrow?'wrap':'nowrap',alignItems:'center'}},
+      R('input',{value:name,onChange:e=>{setName(e.target.value);if(err)setErr('');},onFocus:loadCusts,list:lid,maxLength:80,
+        onKeyDown:e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();bodyRef.current&&bodyRef.current.focus();}},
+        placeholder:cfg.titleMode?'제목 (예: 정문 자바라 설치)':'거래처 (예: 히닭발)','aria-label':cfg.titleMode?'제목':'거래처',
+        style:{...inp,flex:narrow?'1 1 100%':'0 0 190px'}}),
+      R('datalist',{id:lid},...opts.slice(0,3000).map(x=>R('option',{key:x,value:x}))),
+      R('input',{ref:bodyRef,value:body,onChange:e=>{setBody(e.target.value);if(err)setErr('');},
+        onKeyDown:e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();save();}},
+        placeholder:'진행 내용을 바로 쓰고 Enter — '+cfg.ph.replace(/^예:\s*/,'예: '),'aria-label':'진행 내용',
+        style:{...inp,flex:'1 1 200px'}}),
+      R('button',{onClick:save,disabled:busy,
+        style:{background:'var(--p)',color:'#fff',border:'none',borderRadius:8,padding:'8px 14px',fontSize:12.5,fontWeight:700,cursor:busy?'default':'pointer',fontFamily:'inherit',whiteSpace:'nowrap',opacity:busy?.6:1}},busy?'저장 중…':'저장')),
+    err&&R('div',{role:'alert',style:{marginTop:5,fontSize:12,color:'#B91C1C',fontWeight:600}},err));
+}
 function HomeSalesProgress({user,type}){
   const cfg=useMemo(()=>bnfLogCfg(type),[type]);
   const KEY=cfg.key;
@@ -13653,6 +13706,7 @@ function HomeSalesProgress({user,type}){
         style:{border:'1px solid '+(showDone?'#BFDCC9':'#E4DED8'),background:showDone?'#EEF8F1':'#fff',color:showDone?'#2F6B45':'#5E554D',borderRadius:8,padding:'6px 11px',fontSize:12.5,fontWeight:700,cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap'}},
         showDone?'← 진행 중 보기':'✓ 완료 '+doneRows.length),
       R('button',{onClick:()=>setForm({preset:null}),style:orangeBtn},'＋ 업데이트 작성')),
+    list!==null&&!showDone&&R(SalesQuickAdd,{cfg,user,groups,onSaved,narrow}),
     list===null?R('div',{style:{fontSize:12.5,color:'var(--tm)',padding:'10px 0'}},'불러오는 중…'):
     groups.length===0?R('div',{style:{fontSize:13,color:'var(--tm)',padding:'14px 0'}},cfg.empty):
     viewRows.length===0?R('div',{style:{fontSize:13,color:'var(--tm)',padding:'14px 0'}},showDone?'완료 처리한 항목이 없습니다.':'진행 중인 항목이 없습니다. 완료된 항목은 ‘✓ 완료’에서 볼 수 있습니다.'):
