@@ -13599,49 +13599,53 @@ function SalesQuickAdd({cfg,user,groups,onSaved,narrow}){
   const[custs,setCusts]=useState(null);
   const[busy,setBusy]=useState(false);
   const[err,setErr]=useState('');
-  const bodyRef=useRef(null);
+  const bodyRef=useRef(null),nameRef=useRef(null);
   const loadCusts=()=>{if(cfg.titleMode||custs)return;setCusts([]);
     sbClient.from('app_state').select('v:state_data->ecount_customers').eq('id',4).maybeSingle()
       .then(({data})=>setCusts(((data&&data.v&&data.v.list)||[]).filter(c=>c&&c.name))).catch(()=>{});};
   const norm=s=>String(s||'').replace(/\s/g,'').toLowerCase();
   const opts=useMemo(()=>{const m=new Map();(groups||[]).forEach(g=>m.set(norm(g.cust),g.cust));
     (custs||[]).forEach(c=>{if(!m.has(norm(c.name)))m.set(norm(c.name),c.name);});return [...m.values()];},[groups,custs]);
+  /* 값은 화면 입력칸에서 직접 읽는다 — 휴대폰 한글 입력은 마지막 글자가 '조합 중'이라
+     state에 아직 안 들어온 상태에서 ⏎/저장이 눌리는 일이 있음 (2026-12-08 모바일 저장 안 됨) */
   const save=async()=>{
     if(busy)return;
-    const nm0=name.trim();
-    if(!nm0){setErr(cfg.titleMode?'제목을 입력해 주세요.':'거래처를 입력해 주세요.');return;}
-    if(!body.trim()){setErr('내용을 입력해 주세요.');bodyRef.current&&bodyRef.current.focus();return;}
+    const nm0=String((nameRef.current&&nameRef.current.value)||name).trim();
+    const body0=String((bodyRef.current&&bodyRef.current.value)||body).trim();
+    if(!nm0){setErr(cfg.titleMode?'제목을 입력해 주세요.':'거래처를 입력해 주세요.');nameRef.current&&nameRef.current.focus();return;}
+    if(!body0){if(document.activeElement!==nameRef.current)setErr('내용을 입력해 주세요.');bodyRef.current&&bodyRef.current.focus();return;}
     setBusy(true);setErr('');
     const g=(groups||[]).find(x=>norm(x.cust)===norm(nm0));
     const ec=!g&&(custs||[]).find(c=>norm(c.name)===norm(nm0));
     const last=g&&g.entries.find(e=>!e.done)||null;
     const nm=String((user&&user.name)||'').trim(),pos=String((user&&user.position)||'').trim();
     const entry={id:'sl'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),
-      cust:g?g.cust:(ec?ec.name:nm0),custCode:g?(g.custCode||''):(ec?(ec.code||''):''),item:last?(last.item||''):'',body:body.trim(),
+      cust:g?g.cust:(ec?ec.name:nm0),custCode:g?(g.custCode||''):(ec?(ec.code||''):''),item:last?(last.item||''):'',body:body0,
       stage:salesStageDefault(cfg,last&&last.stage),nextDate:'',nextTodo:'',
       by:(pos&&!nm.endsWith(pos))?nm+' '+pos:nm,byId:(user&&user.id)||'',at:new Date().toISOString()};
     try{
       const{error}=await sbClient.rpc('append_sales_log',{k:cfg.key,entry});
       if(error)throw error;
       setName('');setBody('');setBusy(false);
-      onSaved(entry,'inline');
+      try{if(nameRef.current)nameRef.current.blur();if(bodyRef.current)bodyRef.current.blur();}catch(x){}
+      onSaved(entry,'quick');
     }catch(e){setErr('저장하지 못했습니다: '+((e&&e.message)||e));setBusy(false);}
   };
-  const inp={boxSizing:'border-box',padding:'8px 10px',fontSize:13.5,border:'1px solid #E4DCD4',borderRadius:8,fontFamily:'inherit',background:'#fff',color:'var(--t)',minWidth:0};
+  const inp={boxSizing:'border-box',padding:narrow?'10px 12px':'8px 10px',fontSize:narrow?16:13.5,border:'1px solid #E4DCD4',borderRadius:8,fontFamily:'inherit',background:'#fff',color:'var(--t)',minWidth:0};
   const lid='sl-quick-'+cfg.type;
-  return R('div',{style:{margin:'4px 0 10px'}},
+  /* form 제출로 처리: 휴대폰 키보드 ⏎(이동/완료)도 조합 중 글자를 확정한 뒤 제출된다.
+     거래처 칸에서 ⏎ → 내용이 비었으면 내용 칸으로 이동, 있으면 저장 */
+  return R('form',{onSubmit:e=>{e.preventDefault();save();},style:{margin:'4px 0 10px'}},
     R('div',{style:{display:'flex',gap:6,flexWrap:narrow?'wrap':'nowrap',alignItems:'center'}},
-      R('input',{value:name,onChange:e=>{setName(e.target.value);if(err)setErr('');},onFocus:loadCusts,list:lid,maxLength:80,
-        onKeyDown:e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();bodyRef.current&&bodyRef.current.focus();}},
+      R('input',{ref:nameRef,value:name,onChange:e=>{setName(e.target.value);if(err)setErr('');},onFocus:loadCusts,list:lid,maxLength:80,enterKeyHint:'next',autoComplete:'off',
         placeholder:cfg.titleMode?'제목 (예: 정문 자바라 설치)':'거래처 (예: 히닭발)','aria-label':cfg.titleMode?'제목':'거래처',
         style:{...inp,flex:narrow?'1 1 100%':'0 0 190px'}}),
       R('datalist',{id:lid},...opts.slice(0,3000).map(x=>R('option',{key:x,value:x}))),
-      R('input',{ref:bodyRef,value:body,onChange:e=>{setBody(e.target.value);if(err)setErr('');},
-        onKeyDown:e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();save();}},
+      R('input',{ref:bodyRef,value:body,onChange:e=>{setBody(e.target.value);if(err)setErr('');},enterKeyHint:'send',autoComplete:'off',
         placeholder:'진행 내용을 바로 쓰고 Enter — '+cfg.ph.replace(/^예:\s*/,'예: '),'aria-label':'진행 내용',
         style:{...inp,flex:'1 1 200px'}}),
-      R('button',{onClick:save,disabled:busy,
-        style:{background:'var(--p)',color:'#fff',border:'none',borderRadius:8,padding:'8px 14px',fontSize:12.5,fontWeight:700,cursor:busy?'default':'pointer',fontFamily:'inherit',whiteSpace:'nowrap',opacity:busy?.6:1}},busy?'저장 중…':'저장')),
+      R('button',{type:'submit',disabled:busy,
+        style:{background:'var(--p)',color:'#fff',border:'none',borderRadius:8,padding:narrow?'10px 16px':'8px 14px',fontSize:narrow?14:12.5,fontWeight:700,cursor:busy?'default':'pointer',fontFamily:'inherit',whiteSpace:'nowrap',opacity:busy?.6:1}},busy?'저장 중…':'저장')),
     err&&R('div',{role:'alert',style:{marginTop:5,fontSize:12,color:'#B91C1C',fontWeight:600}},err));
 }
 function HomeSalesProgress({user,type}){
@@ -13756,8 +13760,8 @@ function HomeSalesProgress({user,type}){
     else setList(l=>(l||[]).concat([e]));
     setForm(null);
     if(mode==='delete'){const rest=(list||[]).filter(x=>x.id!==e.id&&salesCustKey(x)===salesCustKey(e));if(!rest.length)setSel(null);}
-    else setSel(salesCustKey(e));
-    if(!mode)setItemF('');
+    else if(!(mode==='quick'&&narrow))setSel(salesCustKey(e));   /* 휴대폰 빠른 입력은 전체화면 이력을 띄우지 않음 */
+    if(!mode||mode==='quick')setItemF('');
     try{bnfToast(mode==='edit'?'수정했습니다':mode==='delete'?'삭제했습니다':'저장했습니다');}catch(x){}
     setTimeout(load,400);
   };
