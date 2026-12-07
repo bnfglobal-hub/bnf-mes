@@ -10122,6 +10122,151 @@ const LEDGER_GUIDES=[
 ];
 const LEDGER_INV={tax:'세금계산서',free:'계산서',both:'동시발행',none:'발행 안 함'};
 /* ═══ 경영지원부: 거래처원장 — ① 매출 원장 발송 ② 매입 원장 확인 (2026-11-05) ═══ */
+/* ── 출고증 (2026-12-08) — 이카운트에 이미 입력된 판매 전표를 불러와 품목·수량만 인쇄.
+   전잔·잔액·단가·금액은 아예 받지 않는다(수집기 ec_slips.py가 품목·수량만 보냄).
+   요청: GET {ILGYE_COLLECTOR}/sales/slips?date=YYYY-MM-DD&co=f|h  (사무실 PC 브리지 8789) */
+const OUTNOTE_SUP={
+  f:{name:'㈜비엔에프글로벌 (이천공장)',bizno:GQ_SUP.bizno,ceo:GQ_SUP.ceo,addr:GQ_SUP.addr,tel:GQ_SUP.tel,fax:GQ_SUP.fax},
+  h:{name:'㈜비엔에프글로벌 (본사)',bizno:'',ceo:GQ_SUP.ceo,addr:'',tel:'',fax:''}};
+/* "[제품][파르팜]광화문짬뽕 육수베이스[1kg*10] [ea]" → {name:'[파르팜]광화문짬뽕 육수베이스[1kg*10]', unit:'ea'} */
+function outnoteItem(s){
+  let t=String(s||'').trim(),unit='';
+  const u=t.match(/\s\[([^\[\]]{1,12})\]$/);
+  if(u){unit=u[1];t=t.slice(0,u.index).trim();}
+  t=t.replace(/^\[(제품|상품|부재료|원재료|포장지|수산물|원료|반제품)\]\s*/,'');
+  return{name:t,unit};
+}
+const outnoteCust=s=>String(s||'').split('/')[0].trim();
+function PageGaOutNote({user}){
+  const ymdL=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
+  const[co,setCo]=useState(()=>{try{return localStorage.getItem('bnf_outnote_co')==='h'?'h':'f';}catch(e){return 'f';}});
+  const[date,setDate]=useState(()=>ymdL(new Date()));
+  const[res,setRes]=useState(null);      /* {date,co,slips} */
+  const[busy,setBusy]=useState(false);
+  const[err,setErr]=useState('');
+  const[sel,setSel]=useState({});
+  const[copies,setCopies]=useState(()=>{try{return localStorage.getItem('bnf_outnote_copies')==='2'?2:1;}catch(e){return 1;}});
+  const keyOf=s=>s.date+'-'+s.no+'|'+s.cust;
+  const load=async()=>{
+    if(busy)return;
+    setBusy(true);setErr('');setRes(null);setSel({});
+    try{
+      const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),180000);
+      const r=await fetch(ILGYE_COLLECTOR+'/sales/slips?date='+date+'&co='+co,{signal:ctl.signal});
+      clearTimeout(tm);
+      const j=await r.json();
+      if(j.error)throw new Error(j.error==='LOGIN_REQUIRED'?'이카운트 로그인이 필요합니다 (사무실 PC 수집기 설정 확인)':j.error);
+      setRes(j);
+      const all={};(j.slips||[]).forEach(s=>{all[keyOf(s)]=true;});setSel(all);
+    }catch(e){
+      const m=String((e&&e.message)||e);
+      setErr(/Failed to fetch|NetworkError|abort/i.test(m)
+        ?'사무실 PC의 이카운트 수집기에 연결하지 못했습니다. 출고증 불러오기는 사무실 PC에서만 됩니다.'
+        :'불러오지 못했습니다: '+m);
+    }
+    setBusy(false);
+  };
+  const slips=(res&&res.slips)||[];
+  const picked=slips.filter(s=>sel[keyOf(s)]);
+  const fmtQ=q=>Number(q||0).toLocaleString('ko-KR',{maximumFractionDigits:3});
+  const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const print=()=>{
+    if(!picked.length){alert('인쇄할 전표를 선택해 주세요.');return;}
+    const sup=OUTNOTE_SUP[res.co]||OUTNOTE_SUP.f;
+    const kd=d=>{const[y,m,dd]=String(d).split('-');return y+'년 '+Number(m)+'월 '+Number(dd)+'일';};
+    const form=(s,label,half)=>{
+      const ls=s.lines.map(l=>Object.assign({},l,outnoteItem(l.item)));
+      const units=[...new Set(ls.map(l=>l.unit||''))];
+      const totQ=ls.reduce((a,l)=>a+(+l.qty||0),0);
+      const minRows=half?Math.max(0,8-ls.length):Math.max(0,18-ls.length);
+      const supRows=[['상호',sup.name],sup.bizno&&['사업자번호',sup.bizno],sup.ceo&&['대표자',sup.ceo],sup.addr&&['주소',sup.addr],
+        (sup.tel||sup.fax)&&['전화 / 팩스',[sup.tel,sup.fax].filter(Boolean).join(' / ')]].filter(Boolean);
+      return '<div class="form'+(half?' half':'')+'">'
+        +'<div class="top"><div class="ttl">출 고 증</div>'+(label?'<div class="lbl">'+esc(label)+'</div>':'')+'</div>'
+        +'<div class="head"><div class="hl">'
+        +'<div class="rc">'+esc(outnoteCust(s.cust))+' <span>귀하</span></div>'
+        +'<div class="meta">출고일자 &nbsp;'+esc(kd(s.date))+'</div>'
+        +'<div class="meta">전표번호 &nbsp;'+esc(s.date.replace(/-/g,'/'))+' - '+esc(s.no)+'</div>'
+        +'<div class="meta sm">아래와 같이 출고합니다.</div>'
+        +'</div><table class="sup"><tr><td class="sd" rowspan="'+supRows.length+'">공<br>급<br>자</td><td class="lb">'+supRows[0][0]+'</td><td>'+esc(supRows[0][1])+'</td></tr>'
+        +supRows.slice(1).map(r=>'<tr><td class="lb">'+r[0]+'</td><td>'+esc(r[1])+'</td></tr>').join('')+'</table></div>'
+        +'<table class="it"><tr><th style="width:34px">No</th><th>품목</th><th style="width:60px">단위</th><th style="width:90px">수량</th><th style="width:120px">비고</th></tr>'
+        +ls.map((l,i)=>'<tr><td class="c">'+(i+1)+'</td><td>'+esc(l.name)+'</td><td class="c">'+esc(l.unit)+'</td><td class="r">'+fmtQ(l.qty)+'</td><td>'+esc(l.note||'')+'</td></tr>').join('')
+        +Array.from({length:minRows}).map(()=>'<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td></tr>').join('')
+        +'<tr class="sum"><td colspan="2" class="c">합 계 ('+ls.length+'품목)</td><td class="c">'+(units.length===1?esc(units[0]):'')+'</td><td class="r">'+(units.length===1?fmtQ(totQ):'')+'</td><td></td></tr>'
+        +'</table>'
+        +'<div class="sign"><div>출고 담당 <span class="ln"></span></div><div>인수자 <span class="ln"></span> (인)</div></div>'
+        +'</div>';
+    };
+    const pages=picked.map(s=>{
+      if(copies===2&&s.lines.length<=8)return '<div class="page">'+form(s,'공급받는자 보관용',true)+'<div class="cut"></div>'+form(s,'공급자 보관용',true)+'</div>';
+      if(copies===2)return '<div class="page">'+form(s,'공급받는자 보관용',false)+'</div><div class="page">'+form(s,'공급자 보관용',false)+'</div>';
+      return '<div class="page">'+form(s,'',false)+'</div>';
+    }).join('');
+    const html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>출고증 '+esc(res.date)+'</title><style>'
+      +'@page{size:A4;margin:12mm}*{box-sizing:border-box}body{font-family:"Malgun Gothic","맑은 고딕",sans-serif;color:#111;margin:0}'
+      +'.page{page-break-after:always;padding:0}.page:last-child{page-break-after:auto}'
+      +'.form{border:2px solid #111;padding:14px 16px}.form.half{height:132mm;overflow:hidden;padding:10px 14px}'
+      +'.cut{border-top:1px dashed #999;margin:6mm 0}'
+      +'.top{display:flex;align-items:center;justify-content:center;position:relative;margin-bottom:10px}'
+      +'.ttl{font-size:26px;font-weight:800;letter-spacing:10px}.half .ttl{font-size:21px}'
+      +'.lbl{position:absolute;right:0;top:4px;font-size:11px;color:#444;border:1px solid #888;padding:2px 6px}'
+      +'.head{display:flex;gap:14px;align-items:stretch;margin-bottom:10px}.hl{flex:1;display:flex;flex-direction:column;justify-content:center;gap:5px}'
+      +'.rc{font-size:18px;font-weight:800;border-bottom:1px solid #111;padding-bottom:4px}.rc span{font-size:13px;font-weight:600;margin-left:6px}'
+      +'.meta{font-size:13px}.meta.sm{font-size:12px;color:#444}'
+      +'table{border-collapse:collapse}.sup{width:52%;font-size:11.5px}.sup td{border:1px solid #555;padding:3px 6px}'
+      +'.sup .sd{width:22px;text-align:center;font-weight:700;background:#f2f2f2;line-height:1.3}.sup .lb{width:72px;background:#f7f7f7;white-space:nowrap}'
+      +'.it{width:100%;font-size:12.5px}.it th{border:1px solid #333;background:#efefef;padding:5px 4px}.it td{border:1px solid #555;padding:4px 6px;height:24px}'
+      +'.half .it td{height:20px;padding:2px 6px;font-size:12px}'
+      +'.it .c{text-align:center}.it .r{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}.it .sum td{background:#f7f7f7;font-weight:700}'
+      +'.sign{display:flex;justify-content:flex-end;gap:36px;margin-top:12px;font-size:13px}.half .sign{margin-top:8px}.ln{display:inline-block;width:110px;border-bottom:1px solid #111;margin-left:6px}'
+      +'</style></head><body>'+pages+'</body></html>';
+    const w=window.open('','_blank');
+    if(!w){alert('팝업이 차단되었습니다. 팝업을 허용해 주세요.');return;}
+    w.document.write(html);w.document.close();w.focus();setTimeout(()=>{try{w.print();}catch(e){}},400);
+  };
+  const seg=(on)=>({padding:'7px 14px',fontSize:13,fontWeight:on?800:600,border:'1px solid '+(on?'var(--p)':'var(--bd)'),background:on?'#FFF3ED':'#fff',color:on?'var(--p)':'#4A423C',cursor:'pointer',fontFamily:'inherit'});
+  const allOn=slips.length>0&&picked.length===slips.length;
+  return R('div',{className:'pg fa',style:{maxWidth:980}},
+    R('div',{className:'pg-title'},'🚚 출고증'),
+    R('div',{style:{fontSize:12.5,color:'var(--tm)',margin:'4px 0 14px'}},'이카운트에 입력된 판매 전표를 불러와 품목·수량만 인쇄합니다. 전잔·잔액·단가·금액은 나오지 않습니다.'),
+    R('div',{className:'card',style:{padding:'14px 16px',marginBottom:14,display:'flex',gap:10,flexWrap:'wrap',alignItems:'center'}},
+      R('div',{role:'radiogroup','aria-label':'회사',style:{display:'inline-flex'}},
+        R('button',{role:'radio','aria-checked':co==='f',onClick:()=>{setCo('f');setRes(null);try{localStorage.setItem('bnf_outnote_co','f');}catch(e){}},style:{...seg(co==='f'),borderRadius:'8px 0 0 8px'}},'이천공장'),
+        R('button',{role:'radio','aria-checked':co==='h',onClick:()=>{setCo('h');setRes(null);try{localStorage.setItem('bnf_outnote_co','h');}catch(e){}},style:{...seg(co==='h'),borderRadius:'0 8px 8px 0',marginLeft:-1}},'본사')),
+      R('input',{type:'date',value:date,onChange:e=>{setDate(e.target.value);setRes(null);},'aria-label':'출고일자',className:'inp',style:{width:160}}),
+      R('button',{className:'btn bp',onClick:load,disabled:busy||!date},busy?'불러오는 중…':'전표 불러오기'),
+      busy&&R('span',{style:{fontSize:12,color:'var(--tm)'}},'이카운트에서 조회 중입니다 (30초~1분)')),
+    err&&R('div',{role:'alert',className:'card',style:{padding:'12px 16px',marginBottom:14,color:'#B91C1C',fontWeight:600,fontSize:13}},err),
+    res&&R('div',{className:'card',style:{padding:'12px 16px'}},
+      R('div',{style:{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:10}},
+        R('label',{style:{display:'inline-flex',alignItems:'center',gap:6,fontSize:13,fontWeight:700,cursor:'pointer'}},
+          R('input',{type:'checkbox',checked:allOn,disabled:!slips.length,onChange:()=>{const n={};if(!allOn)slips.forEach(s=>{n[keyOf(s)]=true;});setSel(n);}}),
+          (res.co==='h'?'본사':'이천공장')+' '+res.date+' 판매 전표 '+slips.length+'건'),
+        R('div',{style:{flex:1}}),
+        R('div',{role:'radiogroup','aria-label':'인쇄 부수',style:{display:'inline-flex'}},
+          ...[[1,'1부'],[2,'2부 (보관용 포함)']].map(([n,l],i)=>R('button',{key:n,role:'radio','aria-checked':copies===n,
+            onClick:()=>{setCopies(n);try{localStorage.setItem('bnf_outnote_copies',String(n));}catch(e){}},
+            style:{...seg(copies===n),padding:'6px 11px',fontSize:12.5,borderRadius:i?'0 8px 8px 0':'8px 0 0 8px',marginLeft:i?-1:0}},l))),
+        R('button',{className:'btn bp',onClick:print,disabled:!picked.length},'🖨 출고증 인쇄 ('+picked.length+')')),
+      !slips.length?R('div',{style:{fontSize:13,color:'var(--tm)',padding:'10px 0'}},'이 날짜에 입력된 판매 전표가 없습니다.'):
+      R('div',{style:{display:'flex',flexDirection:'column',gap:8}},
+        ...slips.map(s=>{
+          const k=keyOf(s),on=!!sel[k];
+          return R('div',{key:k,style:{border:'1px solid '+(on?'#F2C3AC':'var(--bd)'),borderRadius:10,padding:'10px 12px',background:on?'#FFFBF8':'#fff'}},
+            R('label',{style:{display:'flex',alignItems:'center',gap:8,cursor:'pointer'}},
+              R('input',{type:'checkbox',checked:on,onChange:()=>setSel(x=>Object.assign({},x,{[k]:!on}))}),
+              R('span',{style:{fontSize:12,color:'var(--tm)',fontVariantNumeric:'tabular-nums',whiteSpace:'nowrap'}},s.date.slice(5).replace('-','/')+' - '+s.no),
+              R('span',{style:{fontWeight:800,fontSize:14,flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'},title:s.cust},outnoteCust(s.cust)),
+              R('span',{style:{fontSize:12,color:'var(--tm)',whiteSpace:'nowrap'}},s.lines.length+'품목')),
+            R('table',{style:{width:'100%',borderCollapse:'collapse',marginTop:6,fontSize:12.5}},
+              R('tbody',null,...s.lines.map((l,i)=>{const it=outnoteItem(l.item);
+                return R('tr',{key:i,style:{borderTop:'1px solid #F2EEEA'}},
+                  R('td',{style:{padding:'4px 4px 4px 26px',color:'#2E2620',overflowWrap:'anywhere'}},it.name),
+                  R('td',{style:{padding:'4px',width:50,color:'var(--tm)',textAlign:'center'}},it.unit),
+                  R('td',{style:{padding:'4px',width:90,textAlign:'right',fontWeight:700,fontVariantNumeric:'tabular-nums'}},fmtQ(l.qty)));}))));
+        }))));
+}
 function PageGaLedger({user}){
   /* 메시지 수발주 [📒 원장 확인]으로 넘어오면 매출 원장 화면으로 */
   const[mode,setMode]=useState(()=>{try{return sessionStorage.getItem('bnf_ledger_jump')?'sales':'';}catch(e){return'';}});
@@ -21954,6 +22099,7 @@ const DEFAULT_NAV_SECTIONS=[
     {id:'ga_quote',l:'견적서',ic:'📝'},
     {id:'ga_ilgye',l:'일계표',ic:'🧾'},
     {id:'ga_ledger',l:'거래처원장',ic:'📒'},
+    {id:'ga_outnote',l:'출고증',ic:'🚚'},
   ]},
   {label:'🔗 바로가기',type:'quicklinks',items:[{id:'links',l:'바로가기',ic:'🔗'}]},
   {label:'⚙️ 관리자',type:'admin',adminOnly:true,items:[
@@ -22231,7 +22377,8 @@ function loadNavSections(){
             {id:'ga_health',l:'보건증 관리',ic:'🩺'},
             {id:'ga_quote',l:'견적서',ic:'📝'},
             {id:'ga_ilgye',l:'일계표',ic:'🧾'},
-            {id:'ga_ledger',l:'거래처원장',ic:'📒'}]);
+            {id:'ga_ledger',l:'거래처원장',ic:'📒'},
+            {id:'ga_outnote',l:'출고증',ic:'🚚'}]);
           ensure({t:'admin',m:'관리자',label:'⚙️ 관리자'},[
             {id:'webana',l:'홈페이지 방문 분석',ic:'🌐'},
             {id:'fixcost',l:'고정비',ic:'🏭'}]);
@@ -22254,6 +22401,7 @@ function loadNavSections(){
 const NAV_NEW_ITEMS=[
   {sec:{t:'dept_ga',m:'경영지원'},item:{id:'ga_ilgye',l:'일계표',ic:'🧾'}},
   {sec:{t:'dept_ga',m:'경영지원'},item:{id:'ga_ledger',l:'거래처원장',ic:'📒'}},
+  {sec:{t:'dept_ga',m:'경영지원'},item:{id:'ga_outnote',l:'출고증',ic:'🚚'}},
   {sec:{t:'admin',m:'관리자'},item:{id:'webana',l:'홈페이지 방문 분석',ic:'🌐'}},
   {sec:{t:'admin',m:'관리자'},item:{id:'fixcost',l:'고정비',ic:'🏭'}},
   {sec:{t:'factory',m:'이천공장'},item:{id:'gate',l:'정문 자바라',ic:'🚧'}}
@@ -24937,6 +25085,7 @@ const NAV_PAGES_INDEX=[
   {p:'ga_quote',title:'견적서',ic:'📝',keys:['견적','견적서','quote','invoice']},
   {p:'ga_ilgye',title:'일계표 작성',ic:'🧾',keys:['일계표','일계','이카운트','기업은행','증빙','지출결의']},
   {p:'ga_ledger',title:'거래처원장',ic:'📒',keys:['거래처원장','원장','거래처관리대장','세금계산서','계산서','월말','마감','매입원장','매출원장','마감장']},
+  {p:'ga_outnote',title:'출고증',ic:'🚚',keys:['출고증','출고','납품서','거래명세서','명세서','전표','가격없는','단가없는']},
   {p:'board',title:'게시판',ic:'💬',keys:['게시판','공지','board','notice']},
   {p:'org',title:'조직도',ic:'👥',keys:['조직','조직도','org','people']},
   {p:'approval',title:'전자결재',ic:'📋',keys:['결재','승인','approval']},
@@ -29584,6 +29733,7 @@ function App(){
     if(page==='ga_quote')return R(PageGaQuote,{user});
     if(page==='ga_ilgye')return R(PageGaIlgye,{user});
     if(page==='ga_ledger')return R(PageGaLedger,{user});
+    if(page==='ga_outnote')return R(PageGaOutNote,{user});
     if(page==='leave')return R(PageLeave,{user});
     if(page==='admin')return R(PageAdmin,{user});
     return R('div',{className:'pg'},R('div',{className:'empty'},R('div',{className:'empty-ic'},'🚧'),'준비 중'));
