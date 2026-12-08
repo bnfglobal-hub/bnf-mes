@@ -12215,16 +12215,39 @@ const bnfAuthCall=async body=>{
   if(!r.ok||j.error){const er=new Error(j.error||('HTTP '+r.status));er.userMsg=j.error;er.status=r.status;throw er;}
   return j;
 };
+/* 아이디→인증 이메일 기억(비밀번호 아님): 두 번째 로그인부터 서버 함수를 거치지 않고 바로 인증 → 빠름 */
+const BNF_AE='bnf_auth_email';
+const bnfAeGet=k=>{try{return (JSON.parse(localStorage.getItem(BNF_AE)||'{}'))[String(k).toLowerCase()]||null;}catch(e){return null;}};
+const bnfAeSet=(k,v)=>{try{const m=JSON.parse(localStorage.getItem(BNF_AE)||'{}');if(v)m[String(k).toLowerCase()]=v;else delete m[String(k).toLowerCase()];localStorage.setItem(BNF_AE,JSON.stringify(m));}catch(e){}};
+/* 로그인 화면이 뜨면 서버 함수를 미리 깨워 둔다(첫 로그인 대기 시간 단축) */
+const bnfAuthWarm=()=>{try{fetch(SB_URL+'/functions/v1/auth-bridge',{method:'OPTIONS'}).catch(()=>{});}catch(e){}};
+async function bnfLoadEmp(user,email){
+  const md=(user&&user.user_metadata)||{};
+  let q=db('emp').select(EMP_COLS+',depts(name)');
+  q=md.emp_id?q.eq('id',md.emp_id):q.ilike('email',email||(user&&user.email)||'');
+  const{data,error}=await q.maybeSingle();
+  return error?null:data;
+}
 async function bnfAuthLogin(key,pw){
   const fail=m=>{const e=new Error(m);e.userMsg=m;return e;};
-  let email=null;
+  let email=bnfAeGet(key);
+  let r=null;
+  if(email){
+    r=await sbClient.auth.signInWithPassword({email,password:pw});
+    if(r.error){
+      if(/rate|many/i.test(String(r.error.message||'')))throw fail('로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.');
+      bnfAeSet(key,null); /* 계정 이메일이 바뀌었을 수도 있으니 다음엔 서버에서 다시 확인 */
+      throw fail('비밀번호가 올바르지 않습니다');
+    }
+  }
+  if(!r){
   try{email=(await bnfAuthCall({action:'resolve',key})).email;}
   catch(e){
     if(e.status===404)throw fail('이메일 또는 사번이 존재하지 않습니다');
     if(e.status===429||e.status===423)throw fail(e.userMsg||'잠시 후 다시 시도해 주세요');
     throw fail('로그인 서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.');
   }
-  let r=await sbClient.auth.signInWithPassword({email,password:pw});
+  r=await sbClient.auth.signInWithPassword({email,password:pw});
   if(r.error){
     /* 아직 서버 인증 계정이 없는 직원: 서버에서 기존 비밀번호를 확인하고 계정을 만들어 준다(1회) */
     try{const m=await bnfAuthCall({action:'migrate',key,pw});if(m&&m.email){email=m.email;r=await sbClient.auth.signInWithPassword({email,password:pw});}}
@@ -12234,11 +12257,10 @@ async function bnfAuthLogin(key,pw){
     if(r.error&&/rate|many/i.test(String(r.error.message||'')))throw fail('로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.');
     throw fail('비밀번호가 올바르지 않습니다');
   }
-  const md=(r.data.user&&r.data.user.user_metadata)||{};
-  let q=db('emp').select(EMP_COLS+',depts(name)');
-  q=md.emp_id?q.eq('id',md.emp_id):q.ilike('email',email);
-  const{data,error}=await q.maybeSingle();
-  if(error||!data){try{await sbClient.auth.signOut();}catch(e){}throw fail('직원 정보를 찾지 못했습니다. 관리자에게 문의해 주세요.');}
+  }
+  bnfAeSet(key,email);
+  const data=await bnfLoadEmp(r.data.user,email);
+  if(!data){try{await sbClient.auth.signOut();}catch(e){}throw fail('직원 정보를 찾지 못했습니다. 관리자에게 문의해 주세요.');}
   if(data.status==='inactive'){try{await sbClient.auth.signOut();}catch(e){}throw fail('비활성화된 계정입니다');}
   return data;
 }
@@ -22524,6 +22546,7 @@ function LoginPage({onLogin}){
   const[err,setErr]=useState('');const[loading,setLoading]=useState(false);
   const[errKey,setErrKey]=useState(0);  /* 같은 오류가 다시 나도 흔들림 효과가 재생되도록 */
   const[okUser,setOkUser]=useState(null); /* 로그인 성공 화면 (체크 표시 후 입장) */
+  useEffect(()=>{if(!bnfAeGet(sv.email||''))bnfAuthWarm();},[]);
   useEffect(()=>{if(err)setErrKey(k=>k+1);},[err]);
   const login=async()=>{
     if(loading||okUser)return;
@@ -22540,7 +22563,7 @@ function LoginPage({onLogin}){
       localStorage.setItem('bnf_user',JSON.stringify(data));
       /* 성공 상태를 잠깐 보여준 뒤 입장 (저장은 이미 끝난 상태) */
       setOkUser(data);
-      setTimeout(()=>onLogin(data),850);
+      setTimeout(()=>onLogin(data),300);
     }catch(e){setErr(e&&e.userMsg?e.userMsg:('오류: '+(e&&e.message||e)));setLoading(false);}
   };
   const nm=okUser?String(okUser.name||'').trim():'';
@@ -22564,7 +22587,7 @@ function LoginPage({onLogin}){
         err&&R('div',{key:errKey,className:'lg-err',role:'alert'},err),
         R('label',{style:{display:'flex',alignItems:'center',gap:7,cursor:'pointer',fontSize:13,color:'#6E645C'}},
           R('input',{type:'checkbox',checked:remem,onChange:e=>setRemem(e.target.checked),style:{width:14,height:14,accentColor:'#D94F1E'}}),
-          R('span',null,'아이디/비밀번호 저장')
+          R('span',null,'아이디 저장 (로그인은 이 기기에서 계속 유지)')
         ),
         R('button',{onClick:login,disabled:loading,className:'lg-btn',style:{marginTop:4}},loading&&R('span',{className:'lg-spin'}),loading?'로그인 중...':'로그인')
       )
@@ -29323,7 +29346,12 @@ function App(){
       try{
         const saved=JSON.parse(localStorage.getItem('bnf_user')||'null');
         if(saved){const su=bnfSafeUser(saved);localStorage.setItem('bnf_user',JSON.stringify(su));setUser(su);}
-        else{try{await sbClient.auth.signOut({scope:'local'});}catch(e){}setLoading(false);return;}
+        else{
+          /* 세션은 살아 있는데 화면용 직원 정보만 없는 경우: 다시 로그인시키지 않고 서버에서 불러온다 */
+          const emp=await bnfLoadEmp(sess&&sess.user).catch(()=>null);
+          if(emp&&emp.status!=='inactive'){const su=bnfSafeUser(emp);localStorage.setItem('bnf_user',JSON.stringify(su));setUser(su);}
+          else{try{await sbClient.auth.signOut({scope:'local'});}catch(e){}setLoading(false);return;}
+        }
       }catch(e){}
       try{
         const{data,error}=await db('app_state').select(APP_SEL).eq('id',1).single();
