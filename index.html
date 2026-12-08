@@ -12295,22 +12295,23 @@ async function pushNotif(list){
   const items=(Array.isArray(list)?list:[list]).filter(n=>n&&n.to&&n.to!==n.from);
   if(!items.length)return;
   try{
-    const{data}=await sbClient.from('app_state').select('state_data').eq('id',1).maybeSingle();
-    const ex=data&&data.state_data?data.state_data:{};
-    const prev=Array.isArray(ex.notifications)?ex.notifications:[];
+    /* 알림 키만 읽고 키만 저장(set_state_key) — app_state 전체 덮어쓰기 금지 */
+    const{data}=await sbClient.from('app_state').select('notifications:state_data->notifications').eq('id',1).maybeSingle();
+    const prev=data&&Array.isArray(data.notifications)?data.notifications:[];
     const now=new Date().toISOString();
     const add=items.map(n=>({id:'nt'+Date.now()+Math.floor(Math.random()*9999),to:n.to,from:n.from||'',fromName:n.fromName||'',type:n.type||'info',text:n.text||'',page:n.page||'',ts:now,read:false}));
     /* 최근 300개만 보관 */
     const next=[...add,...prev].slice(0,300);
-    await sbClient.from('app_state').upsert({id:1,state_data:{...ex,notifications:next},updated_at:now});
+    {const{error}=await sbClient.rpc('set_state_key',{k:'notifications',v:next});if(error)throw error;}
     /* 카카오톡 연동 준비: 브리지가 켜져 있으면 릴레이 (없어도 무시) */
     add.forEach(n=>pushKakao(n).catch(()=>{}));
     /* 휴대폰·PC 웹푸시 발송 (앱이 꺼져 있어도 알림) — 엣지 함수가 처리, 실패해도 무시 */
     try{
       const SB='https://fchxlplnacyycuddvdmu.supabase.co';
       const KEY='sb_publishable_RhyFH9PbjOBhrVy4aFlNRA_RiiZ7Zli';
-      fetch(SB+'/functions/v1/send-push',{method:'POST',
-        headers:{'Content-Type':'application/json','Authorization':'Bearer '+KEY,'apikey':KEY},
+      const TOK=((await sbClient.auth.getSession()).data.session||{}).access_token;
+      if(TOK)fetch(SB+'/functions/v1/send-push',{method:'POST',
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+TOK,'apikey':KEY},
         body:JSON.stringify({items:add.map(n=>({to:n.to,tag:n.id,title:'B&F MES 알림',body:n.text,url:'https://bnfglobal-hub.github.io/bnf-mes/'+(n.page?('?p='+n.page):'')}))})
       }).catch(()=>{});
     }catch(e){}
@@ -28725,13 +28726,13 @@ function App(){
           try{
             const SB='https://fchxlplnacyycuddvdmu.supabase.co';
             const KEY='sb_publishable_RhyFH9PbjOBhrVy4aFlNRA_RiiZ7Zli';
-            fetch(SB+'/functions/v1/send-push',{method:'POST',
-              headers:{'Content-Type':'application/json','Authorization':'Bearer '+KEY,'apikey':KEY},
+            sbClient.auth.getSession().then(({data:{session}})=>session&&fetch(SB+'/functions/v1/send-push',{method:'POST',
+              headers:{'Content-Type':'application/json','Authorization':'Bearer '+session.access_token,'apikey':KEY},
               body:JSON.stringify({items:top.map(o=>({to:user.id,tag:'act_'+o.t,
                 title:'B&F MES · '+o.label,
                 body:o.by+'님이 '+o.label+(o.verb==='수정'?' 수정':' 작성')+(o.what?(': "'+o.what+'"'):''),
                 url:'https://bnfglobal-hub.github.io/bnf-mes/'}))})
-            }).catch(()=>{});
+            })).catch(()=>{});
           }catch(e){}
           if(out.length>3){try{bnfToast('👀 외 '+(out.length-3)+'건의 새 작업이 더 있습니다 (홈 화면 업무 현황 참고)');}catch(e){}}
         }
