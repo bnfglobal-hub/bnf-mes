@@ -207,7 +207,41 @@ function ShippingApp(){
     )
   );
 }
-ReactDOM.createRoot(document.getElementById('root')).render(R(ShippingApp));
+/* ═══ 보안(2026-12-08): MES 직원 계정으로 로그인해야 열림 (같은 주소라 MES에 로그인돼 있으면 자동 통과) ═══ */
+function ShipGate(){
+  const[st,setSt]=useState('chk');const[id,setId]=useState(()=>{try{return(JSON.parse(localStorage.getItem('bnf_cred')||'{}').email)||'';}catch(e){return'';}});
+  const[pw,setPw]=useState('');const[err,setErr]=useState('');const[busy,setBusy]=useState(false);
+  useEffect(()=>{sbClient.auth.getSession().then(({data})=>setSt(data&&data.session?'ok':'login')).catch(()=>setSt('login'));
+    const{data:sub}=sbClient.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT')setSt('login');});return()=>{try{sub.subscription.unsubscribe();}catch(e){}};},[]);
+  const login=async e=>{
+    if(e)e.preventDefault();if(busy)return;setErr('');
+    const key=String(id||'').trim();if(!key||!pw){setErr('아이디와 비밀번호를 입력하세요');return;}
+    setBusy(true);
+    try{
+      const r=await fetch(SB_URL+'/functions/v1/auth-bridge',{method:'POST',headers:{'content-type':'application/json','apikey':SB_KEY,'authorization':'Bearer '+SB_KEY},body:JSON.stringify({action:'resolve',key})});
+      const j=await r.json().catch(()=>({}));
+      if(!r.ok||!j.email)throw new Error(r.status===404?'이메일 또는 사번이 존재하지 않습니다':(j.error||'로그인 서버 연결 실패'));
+      const a=await sbClient.auth.signInWithPassword({email:j.email,password:pw});
+      if(a.error)throw new Error('비밀번호가 올바르지 않습니다');
+      try{localStorage.setItem('bnf_cred',JSON.stringify({email:key}));}catch(x){}
+      setPw('');setSt('ok');
+    }catch(x){setErr(x.message||String(x));}
+    setBusy(false);
+  };
+  if(st==='ok')return R(ShippingApp);
+  if(st==='chk')return R('div',{className:'pg'},R('div',{className:'empty'},R('div',{className:'empty-ic'},'⏳'),'확인 중...'));
+  const inp={width:'100%',boxSizing:'border-box',padding:'12px',border:'1px solid #E5DEEC',borderRadius:10,fontSize:16,fontFamily:'inherit',marginTop:6};
+  return R('div',{style:{minHeight:'100vh',display:'flex',alignItems:'center',justifyContent:'center',padding:20,background:'#F7F4FA'}},
+    R('form',{onSubmit:login,style:{width:'100%',maxWidth:340,background:'#fff',borderRadius:16,padding:24,boxShadow:'0 6px 24px rgba(0,0,0,.08)'}},
+      R('div',{style:{fontSize:18,fontWeight:800,marginBottom:4}},'📦 출고 계획'),
+      R('div',{style:{fontSize:12,color:'#6E645C',marginBottom:16}},'MES 직원 계정으로 로그인하세요'),
+      R('label',{style:{fontSize:12,fontWeight:700}},'이메일 또는 사번',R('input',{value:id,onChange:e=>setId(e.target.value),autoComplete:'username',style:inp})),
+      R('div',{style:{height:10}}),
+      R('label',{style:{fontSize:12,fontWeight:700}},'비밀번호',R('input',{type:'password',value:pw,onChange:e=>setPw(e.target.value),autoComplete:'current-password',style:inp})),
+      err&&R('div',{role:'alert',style:{color:'#B91C1C',fontSize:12,marginTop:10}},err),
+      R('button',{type:'submit',disabled:busy,style:{width:'100%',marginTop:16,padding:'12px',border:0,borderRadius:10,background:'#D94F1E',color:'#fff',fontSize:15,fontWeight:800,fontFamily:'inherit',cursor:'pointer'}},busy?'로그인 중...':'로그인')));
+}
+ReactDOM.createRoot(document.getElementById('root')).render(R(ShipGate));
 </script>
 </body>
 </html>
