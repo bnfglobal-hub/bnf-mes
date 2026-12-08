@@ -49,7 +49,7 @@ def main():
         errors = []
         pg.on('pageerror', lambda e: errors.append(str(e)[:120]))
         pg.goto('http://127.0.0.1:%d/index.html' % port, wait_until='domcontentloaded')
-        pg.evaluate("() => localStorage.setItem('bnf_user', JSON.stringify({id:'smoke', name:'점검용', role:'superadmin', position:'점검', email:'smoke@test'}))")
+        pg.evaluate("() => { localStorage.setItem('bnf_smoke','1'); localStorage.setItem('bnf_user', JSON.stringify({id:'smoke', name:'점검용', role:'superadmin', position:'점검', email:'smoke@test'})); }")
         pg.reload(wait_until='domcontentloaded')
         pg.wait_for_timeout(5000)
         body = pg.evaluate('() => document.body.innerText')

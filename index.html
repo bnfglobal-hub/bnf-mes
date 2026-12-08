@@ -8422,7 +8422,7 @@ function PageOrg({user}){
   useEffect(()=>{load();},[]);
   useBnfSyncReload(()=>load());
   const load=async()=>{
-    const[{data:e},{data:d}]=await Promise.all([db('emp').select('*,depts(name)').eq('status','active').order('name'),db('depts').select('*').order('sort_order')]);
+    const[{data:e},{data:d}]=await Promise.all([db('emp').select(EMP_COLS+',depts(name)').eq('status','active').order('name'),db('depts').select('*').order('sort_order')]);
     setEmps(e||[]);setDepts(d||[]);
   };
   const fl=emps.filter(e=>(!selDept||e.dept_id===selDept.id)&&(!search||e.name.includes(search)||e.position?.includes(search)));
@@ -11911,7 +11911,7 @@ function PagePlant({user}){
 function PageAdmin({user}){
   const[tab,setTab]=useState('users');const[emps,setEmps]=useState([]);const[depts,setDepts]=useState([]);
   const[showUF,setShowUF]=useState(false);const[editU,setEditU]=useState(null);
-  const[uf,setUf]=useState({emp_no:'',name:'',email:'',password:'1234',dept_id:'',position:'사원',role:'employee',phone:'',hire_date:today2(),annual_leave:15,menu_perms:{}});
+  const[uf,setUf]=useState({emp_no:'',name:'',email:'',password:'',dept_id:'',position:'사원',role:'employee',phone:'',hire_date:today2(),annual_leave:15,menu_perms:{}});
   const[showPw,setShowPw]=useState(false);   /* 직원 수정창 비밀번호 보기 (관리자) */
   /* ── 실시간 접속 현황 + 강제 접속 해제 ── */
   const[pres,setPres]=useState({});
@@ -11968,7 +11968,7 @@ function PageAdmin({user}){
   /* 권한 목록은 '실제 사용 중인 메뉴 구성'(서버 공유본)을 따라간다 — 새 메뉴·새 폴더가 자동 반영됨 */
   const loadNav=()=>sbClient.from('app_state').select('v:state_data->bnf_nav_sections').eq('id',1).maybeSingle()
     .then(({data})=>{const v=data&&data.v;if(Array.isArray(v)&&v.length)setNavSecs(v);}).catch(()=>{});
-  const load=async()=>{const[{data:e},{data:d}]=await Promise.all([db('emp').select('*,depts(name)').order('name'),db('depts').select('*').order('sort_order')]);setEmps(e||[]);setDepts(d||[]);};
+  const load=async()=>{const[{data:e},{data:d}]=await Promise.all([db('emp').select(EMP_COLS+',depts(name)').order('name'),db('depts').select('*').order('sort_order')]);setEmps(e||[]);setDepts(d||[]);};
   /* 직원 추가: 규격에 맞는 기본값을 자동으로 채워 바로 추가 가능하게
      (기존엔 기본 비밀번호가 1234(4자)라 '6자 이상' 검사에 항상 걸려 추가가 안 됐음) */
   const openAddU=()=>{
@@ -11976,31 +11976,30 @@ function PageAdmin({user}){
     const next=(used.length?Math.max.apply(null,used):0)+1;
     const no='bnf'+String(next).padStart(3,'0');
     setEditU(null);
-    setUf({emp_no:no,name:'신규직원'+String(next).padStart(2,'0'),email:no+'@bnf.local',password:'bnf123456',
+    setUf({emp_no:no,name:'신규직원'+String(next).padStart(2,'0'),email:no+'@bnf.local',password:'',
       dept_id:(depts&&depts[0]&&depts[0].id)||'',position:'사원',role:'employee',phone:'',
       hire_date:today2(),annual_leave:15,menu_perms:{}});
     setShowUF(true);
   };
   const saveU=async()=>{
     if(!uf.name||!uf.email)return alert('이름/이메일 필수');
-    const pwChanged=editU&&uf.password&&uf.password!==(editU.password||'');
-    if((pwChanged||!editU)&&uf.password&&uf.password.length<6)return alert('비밀번호는 6자 이상이어야 합니다 (보안 규격)');
+    /* 보안: 비밀번호는 직원 표에 저장하지 않고 서버 인증(Auth)에만 넣는다. 수정 시 빈칸이면 그대로 둔다. */
+    const newPw=String(uf.password||'');
+    const pwChanged=!!(editU&&newPw);
+    if((pwChanged||!editU)&&newPw.length<8)return alert('비밀번호는 8자 이상이어야 합니다 (보안 규격)');
+    if((pwChanged||!editU)&&!(/[A-Za-z]/.test(newPw)&&/[0-9]/.test(newPw)))return alert('비밀번호는 영문과 숫자를 섞어 주세요 (보안 규격)');
     if((emps||[]).some(e=>(!editU||e.id!==editU.id)&&String(e.email||'').trim().toLowerCase()===String(uf.email).trim().toLowerCase()))
       return alert('이미 같은 이메일의 직원이 있습니다: '+uf.email);
-    let err=null;
-    if(editU){const r=await db('emp').update({...uf}).eq('id',editU.id);err=r.error;}
-    else{const r=await db('emp').insert({...uf,status:'active',used_leave:0});err=r.error;}
+    const row=Object.assign({},uf);delete row.password;
+    let err=null,empId=editU&&editU.id;
+    if(editU){const r=await db('emp').update(row).eq('id',editU.id);err=r.error;}
+    else{const r=await db('emp').insert({...row,status:'active',used_leave:0}).select('id').single();err=r.error;empId=r.data&&r.data.id;}
     if(err)return alert('저장 실패: '+err.message);
-    try{bnfToast(editU?'✅ 직원 정보 수정됨':'✅ 직원 추가됨 — 초기 비밀번호: '+uf.password);}catch(e){}
-    /* 비밀번호가 바뀌면 서버 인증(Auth) 계정도 함께 갱신 — 로그인 이중화 동기화 */
-    if(pwChanged){
-      try{
-        const me=JSON.parse(localStorage.getItem('bnf_cred')||'{}');
-        await fetch(SB_URL+'/functions/v1/auth-bridge',{method:'POST',
-          headers:{'content-type':'application/json','authorization':'Bearer '+SB_KEY,'apikey':SB_KEY},
-          body:JSON.stringify({action:'reset_pw',adminEmail:me.email||user.email||user.emp_no,adminPw:me.pw||'',targetEmpId:editU.id,newPw:uf.password})});
-      }catch(e){console.warn('Auth 동기화 실패(다음 로그인 시 자동 보정)',e);}
+    if(pwChanged||!editU){
+      try{await bnfAuthCall({action:'reset_pw',targetEmpId:empId,newPw});}
+      catch(e){return alert('직원 정보는 저장했지만 로그인 비밀번호 설정에 실패했습니다: '+(e.userMsg||e.message)+' — 다시 [수정]에서 비밀번호를 넣어 주세요.');}
     }
+    try{bnfToast(editU?'✅ 직원 정보 수정됨'+(pwChanged?' (비밀번호 변경)':''):'✅ 직원 추가됨 — 초기 비밀번호를 직원에게 직접 알려 주세요');}catch(e){}
     setShowUF(false);setEditU(null);load();
   };
   const toggleStatus=async e=>{await db('emp').update({status:e.status==='active'?'inactive':'active'}).eq('id',e.id);load();};
@@ -12042,7 +12041,7 @@ function PageAdmin({user}){
                 o.t?('오프라인 · '+fDate(o.t)):'-');
             })()),
             R('td',null,R('div',{style:{display:'flex',gap:4}},
-              R('button',{className:'btn bs btn-sm',onClick:()=>{setEditU(e);setUf({emp_no:e.emp_no||'',name:e.name,email:e.email,password:e.password||'',dept_id:e.dept_id||'',position:e.position||'',role:e.role,phone:e.phone||'',hire_date:e.hire_date||today2(),annual_leave:e.annual_leave||15,menu_perms:e.menu_perms||{}});setShowUF(true);}},'수정'),
+              R('button',{className:'btn bs btn-sm',onClick:()=>{setEditU(e);setUf({emp_no:e.emp_no||'',name:e.name,email:e.email,password:'',dept_id:e.dept_id||'',position:e.position||'',role:e.role,phone:e.phone||'',hire_date:e.hire_date||today2(),annual_leave:e.annual_leave||15,menu_perms:e.menu_perms||{}});setShowUF(true);}},'수정'),
               e.id!==user.id&&R('button',{className:'btn btn-sm',style:{background:e.status==='active'?'#fef3c7':'#f0fdf4',color:e.status==='active'?'#92400e':'#065f46',border:'none'},onClick:()=>toggleStatus(e)},e.status==='active'?'비활성':'활성화')
             ))
           )))
@@ -12107,7 +12106,7 @@ function PageAdmin({user}){
         R('div',{className:'fr'},R('label',{className:'lbl'},'이메일 *'),R('input',{className:'inp',type:'email',value:uf.email,onChange:e=>setUf(p=>({...p,email:e.target.value}))})),
         R('div',{className:'fr'},R('label',{className:'lbl'},'비밀번호'),
           R('div',{style:{display:'flex',gap:6}},
-            R('input',{className:'inp',type:showPw?'text':'password',value:uf.password,onChange:e=>setUf(p=>({...p,password:e.target.value})),style:{flex:1}}),
+            R('input',{className:'inp',type:showPw?'text':'password',value:uf.password,autoComplete:'new-password',placeholder:editU?'바꿀 때만 입력 (8자 이상, 영문+숫자)':'초기 비밀번호 (8자 이상, 영문+숫자)',onChange:e=>setUf(p=>({...p,password:e.target.value})),style:{flex:1}}),
             R('button',{type:'button',onClick:()=>setShowPw(v=>!v),title:showPw?'가리기':'비밀번호 보기',
               style:{border:'1px solid var(--bd)',background:'#fff',borderRadius:8,padding:'0 10px',cursor:'pointer',fontSize:13,fontFamily:'inherit'}},showPw?'🙈':'👁'))),
         R('div',{className:'fr'},R('label',{className:'lbl'},'사번'),R('input',{className:'inp',value:uf.emp_no,onChange:e=>setUf(p=>({...p,emp_no:e.target.value})),placeholder:'EMP001'})),
@@ -12202,6 +12201,47 @@ const SB_URL='https://fchxlplnacyycuddvdmu.supabase.co';
 const SB_KEY='sb_publishable_RhyFH9PbjOBhrVy4aFlNRA_RiiZ7Zli';
 const sbClient=supabase.createClient(SB_URL,SB_KEY);
 const db=t=>sbClient.from(t);
+/* ═══ 보안(2026-12-08): 서버 인증 전용 로그인 ═══════════════
+   - 로그인 전(anon)에는 업무 데이터에 접근할 수 없다(DB RLS).
+   - 직원 비밀번호는 서버 인증(Auth)에만 있고, 화면·브라우저 저장소에는 두지 않는다. */
+const EMP_COLS='id,emp_no,name,email,dept_id,position,role,phone,hire_date,status,annual_leave,used_leave,created_at,password_updated_at,menu_perms,updated_at';
+const bnfSafeUser=u=>{if(!u||typeof u!=='object')return u;const o=Object.assign({},u);delete o.password;return o;};
+const bnfAuthCall=async body=>{
+  let tok=SB_KEY;
+  try{const{data}=await sbClient.auth.getSession();if(data&&data.session)tok=data.session.access_token;}catch(e){}
+  const r=await fetch(SB_URL+'/functions/v1/auth-bridge',{method:'POST',
+    headers:{'content-type':'application/json','apikey':SB_KEY,'authorization':'Bearer '+tok},body:JSON.stringify(body)});
+  let j={};try{j=await r.json();}catch(e){}
+  if(!r.ok||j.error){const er=new Error(j.error||('HTTP '+r.status));er.userMsg=j.error;er.status=r.status;throw er;}
+  return j;
+};
+async function bnfAuthLogin(key,pw){
+  const fail=m=>{const e=new Error(m);e.userMsg=m;return e;};
+  let email=null;
+  try{email=(await bnfAuthCall({action:'resolve',key})).email;}
+  catch(e){
+    if(e.status===404)throw fail('이메일 또는 사번이 존재하지 않습니다');
+    if(e.status===429||e.status===423)throw fail(e.userMsg||'잠시 후 다시 시도해 주세요');
+    throw fail('로그인 서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+  }
+  let r=await sbClient.auth.signInWithPassword({email,password:pw});
+  if(r.error){
+    /* 아직 서버 인증 계정이 없는 직원: 서버에서 기존 비밀번호를 확인하고 계정을 만들어 준다(1회) */
+    try{const m=await bnfAuthCall({action:'migrate',key,pw});if(m&&m.email){email=m.email;r=await sbClient.auth.signInWithPassword({email,password:pw});}}
+    catch(e){if(e.status===429)throw fail(e.userMsg||'잠시 후 다시 시도해 주세요');}
+  }
+  if(r.error||!r.data||!r.data.session){
+    if(r.error&&/rate|many/i.test(String(r.error.message||'')))throw fail('로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.');
+    throw fail('비밀번호가 올바르지 않습니다');
+  }
+  const md=(r.data.user&&r.data.user.user_metadata)||{};
+  let q=db('emp').select(EMP_COLS+',depts(name)');
+  q=md.emp_id?q.eq('id',md.emp_id):q.ilike('email',email);
+  const{data,error}=await q.maybeSingle();
+  if(error||!data){try{await sbClient.auth.signOut();}catch(e){}throw fail('직원 정보를 찾지 못했습니다. 관리자에게 문의해 주세요.');}
+  if(data.status==='inactive'){try{await sbClient.auth.signOut();}catch(e){}throw fail('비활성화된 계정입니다');}
+  return data;
+}
 
 /* ═══ 알림 시스템 (협업 태그·완료 통지) ═══
    app_state.notifications = [{id,to,from,fromName,type,text,page,ts,read}]
@@ -22474,9 +22514,11 @@ const NAV_SECTIONS=DEFAULT_NAV_SECTIONS;
 
 /* ═══ 로그인 ══════════════════════════════════════════ */
 function LoginPage({onLogin}){
-  const sv=JSON.parse(localStorage.getItem('bnf_cred')||'{}');
+  const sv=(()=>{try{return JSON.parse(localStorage.getItem('bnf_cred')||'{}');}catch(e){return{};}})();
+  /* 보안: 예전에 저장된 비밀번호는 지우고 아이디만 남긴다 */
+  useEffect(()=>{try{if(sv.pw!==undefined){if(sv.email)localStorage.setItem('bnf_cred',JSON.stringify({email:sv.email}));else localStorage.removeItem('bnf_cred');}}catch(e){}},[]);
   const[email,setEmail]=useState(sv.email||'');
-  const[pw,setPw]=useState(sv.pw||'');
+  const[pw,setPw]=useState('');
   const[remem,setRemem]=useState(!!sv.email);
   const[err,setErr]=useState('');const[loading,setLoading]=useState(false);
   const[errKey,setErrKey]=useState(0);  /* 같은 오류가 다시 나도 흔들림 효과가 재생되도록 */
@@ -22488,43 +22530,17 @@ function LoginPage({onLogin}){
     setLoading(true);setErr('');
     try{
       const key=email.trim();
-      /* 이메일로 먼저 찾고, 없으면 사번으로 찾는다 (대소문자 무시) */
-      let data=null;
-      const r1=await db('emp').select('*,depts(name)').eq('email',key).maybeSingle();
-      data=r1.data||null;
-      if(!data){
-        const r2=await db('emp').select('*,depts(name)').ilike('emp_no',key).limit(2);
-        const hits=r2.data||[];
-        if(hits.length>1){setErr('같은 사번의 계정이 여러 개입니다. 이메일로 로그인해주세요');setLoading(false);return;}
-        data=hits[0]||null;
-      }
-      if(!data){setErr('이메일 또는 사번이 존재하지 않습니다');setLoading(false);return;}
-      if(data.status==='inactive'){setErr('비활성화된 계정입니다');setLoading(false);return;}
-      /* ── 2단계 전환: Supabase Auth 로그인 우선, 실패 시 기존 방식 폴백 ──
-         Auth 계정 이메일 규칙: emp.email이 정상 이메일이면 그대로, 아니면 사번@bnf-mes.app */
-      const authEmail=(()=>{
-        const em=String(data.email||'').trim().toLowerCase();
-        if(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)&&!/\.local$/.test(em))return em;
-        const no=String(data.emp_no||'').trim().toLowerCase()||('emp-'+String(data.id).slice(0,8));
-        return no.replace(/[^a-z0-9._-]/g,'')+'@bnf-mes.app';
-      })();
-      let authOk=false;
-      try{
-        const{data:ar,error:ae}=await sbClient.auth.signInWithPassword({email:authEmail,password:pw});
-        authOk=!ae&&!!(ar&&ar.session);
-      }catch(e){}
-      if(!authOk){
-        /* 폴백(전환기 한정): 기존 평문 비교 — 3단계에서 제거 예정 */
-        if(data.password!==pw){setErr('비밀번호가 올바르지 않습니다');setLoading(false);return;}
-      }
-      try{localStorage.setItem('bnf_auth_mode',authOk?'auth':'legacy');}catch(e){}
-      if(remem)localStorage.setItem('bnf_cred',JSON.stringify({email:email.trim(),pw}));
+      /* 보안 강화(2026-12-08): 서버 인증(Supabase Auth)으로만 로그인한다.
+         로그인 전에는 직원 표를 읽을 수 없으므로, 아이디→인증 이메일 변환은 서버 함수가 한다. */
+      const data=await bnfAuthLogin(key,pw);
+      if(remem)localStorage.setItem('bnf_cred',JSON.stringify({email:key}));
       else localStorage.removeItem('bnf_cred');
+      try{localStorage.setItem('bnf_auth_mode','auth');}catch(e){}
       localStorage.setItem('bnf_user',JSON.stringify(data));
       /* 성공 상태를 잠깐 보여준 뒤 입장 (저장은 이미 끝난 상태) */
       setOkUser(data);
       setTimeout(()=>onLogin(data),850);
-    }catch(e){setErr('오류: '+e.message);setLoading(false);}
+    }catch(e){setErr(e&&e.userMsg?e.userMsg:('오류: '+(e&&e.message||e)));setLoading(false);}
   };
   const nm=okUser?String(okUser.name||'').trim():'';
   return R('div',{className:'lg-bg'},
@@ -28582,26 +28598,22 @@ function MyInfoModal({user,onClose,onUpdated}){
   const[busy,setBusy]=useState(false);
   const change=async()=>{
     if(!cur)return alert('현재 비밀번호를 입력해주세요.');
-    if(cur!==(user.password||''))return alert('현재 비밀번호가 올바르지 않습니다.');
-    if(!pw1||pw1.length<6)return alert('새 비밀번호는 6자 이상으로 입력해주세요. (보안 규격)');
+    if(!pw1||pw1.length<8)return alert('새 비밀번호는 8자 이상으로 입력해주세요. (보안 규격)');
+    if(!(/[A-Za-z]/.test(pw1)&&/[0-9]/.test(pw1)))return alert('새 비밀번호는 영문과 숫자를 섞어 주세요. (보안 규격)');
     if(pw1!==pw2)return alert('새 비밀번호가 서로 다릅니다.');
     if(pw1===cur)return alert('현재 비밀번호와 다른 비밀번호를 입력해주세요.');
     setBusy(true);
     try{
-      const{error}=await db('emp').update({password:pw1}).eq('id',user.id);
+      /* 본인 확인: 현재 비밀번호로 서버 인증을 다시 통과해야 바꿀 수 있다 */
+      const{data:ss}=await sbClient.auth.getSession();
+      const em=ss&&ss.session&&ss.session.user&&ss.session.user.email;
+      if(!em)throw new Error('로그인이 만료되었습니다. 다시 로그인해 주세요.');
+      const chk=await sbClient.auth.signInWithPassword({email:em,password:cur});
+      if(chk.error){setBusy(false);return alert('현재 비밀번호가 올바르지 않습니다.');}
+      const{error}=await sbClient.auth.updateUser({password:pw1});
       if(error)throw error;
-      /* 서버 인증(Auth) 계정도 함께 갱신 — 본인 확인은 현재 비밀번호로 */
-      try{
-        await fetch(SB_URL+'/functions/v1/auth-bridge',{method:'POST',
-          headers:{'content-type':'application/json','authorization':'Bearer '+SB_KEY,'apikey':SB_KEY},
-          body:JSON.stringify({action:'reset_pw',adminEmail:user.email||user.emp_no,adminPw:cur,targetEmpId:user.id,newPw:pw1})});
-      }catch(e){console.warn('Auth 동기화 실패(다음 로그인 시 자동 보정)',e);}
-      /* 저장된 자동로그인 정보도 갱신 */
-      try{
-        const cred=JSON.parse(localStorage.getItem('bnf_cred')||'{}');
-        if(cred&&cred.email)localStorage.setItem('bnf_cred',JSON.stringify({email:cred.email,pw:pw1}));
-      }catch(e){}
-      onUpdated(Object.assign({},user,{password:pw1}));
+      try{await db('emp').update({password_updated_at:new Date().toISOString()}).eq('id',user.id);}catch(e){}
+      onUpdated(bnfSafeUser(user));
       alert('✅ 비밀번호가 변경되었습니다.');
       onClose();
     }catch(e){alert('변경 실패: '+e.message);}
@@ -28617,7 +28629,7 @@ function MyInfoModal({user,onClose,onUpdated}){
     R('div',{style:{background:'#F9F7FB',borderRadius:10,padding:'10px 14px',marginBottom:14}},
       row('이름',user.name),row('직위',user.position),row('이메일',user.email),row('사번',user.emp_no)),
     R('div',{className:'fr'},R('label',{className:'lbl'},'현재 비밀번호'),pwInp(cur,setCur,'현재 비밀번호')),
-    R('div',{className:'fr'},R('label',{className:'lbl'},'새 비밀번호'),pwInp(pw1,setPw1,'4자 이상')),
+    R('div',{className:'fr'},R('label',{className:'lbl'},'새 비밀번호'),pwInp(pw1,setPw1,'8자 이상, 영문+숫자')),
     R('div',{className:'fr'},R('label',{className:'lbl'},'새 비밀번호 확인'),pwInp(pw2,setPw2,'한 번 더 입력')),
     R('label',{style:{display:'flex',alignItems:'center',gap:6,fontSize:12,color:'var(--tm)',cursor:'pointer'}},
       R('input',{type:'checkbox',checked:show,onChange:e=>setShow(e.target.checked)}),'비밀번호 표시')
@@ -29296,9 +29308,22 @@ function App(){
     }catch(e){if(!silent)console.warn('reloadFromDB:',e);}
   };
   useEffect(()=>{
-    const saved=localStorage.getItem('bnf_user');
-    if(saved){setUser(JSON.parse(saved));}
+    try{sbClient.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'){try{localStorage.removeItem('bnf_user');}catch(e){}setUser(null);}});}catch(e){}
     (async()=>{
+      /* 보안: 서버 인증 세션이 있을 때만 로그인 상태로 본다 (예전 방식 로그인은 다시 로그인) */
+      let sess=null;
+      try{const{data}=await sbClient.auth.getSession();sess=data&&data.session;}catch(e){}
+      /* 커밋 전 자동 점검(내 PC localhost 전용)만 화면 검사를 위해 세션 없이 통과 — 서버 데이터는 RLS로 막혀 있음 */
+      const smoke=/^(127\.0\.0\.1|localhost)$/.test(location.hostname)&&localStorage.getItem('bnf_smoke')==='1';
+      if(!sess&&!smoke){
+        try{localStorage.removeItem('bnf_user');}catch(e){}
+        setLoading(false);return;
+      }
+      try{
+        const saved=JSON.parse(localStorage.getItem('bnf_user')||'null');
+        if(saved){const su=bnfSafeUser(saved);localStorage.setItem('bnf_user',JSON.stringify(su));setUser(su);}
+        else{try{await sbClient.auth.signOut({scope:'local'});}catch(e){}setLoading(false);return;}
+      }catch(e){}
       try{
         const{data,error}=await db('app_state').select(APP_SEL).eq('id',1).single();
         if(!error&&data?.mats?.length>0){
@@ -29597,7 +29622,7 @@ function App(){
   );
 
   /* 로그인 화면 */
-  if(!user)return R(LoginPage,{onLogin:u=>{setUser(u);}});
+  if(!user)return R(LoginPage,{onLogin:u=>{try{localStorage.setItem('bnf_user',JSON.stringify(bnfSafeUser(u)));}catch(e){}location.reload();}});
 
   const isAdmin=['superadmin','admin'].includes(user.role);
   const allNavItems=NAV_SECTIONS.flatMap(s=>s.items).filter(i=>i.id!=='admin'||isAdmin);
