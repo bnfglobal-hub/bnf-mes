@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, ClipboardList, Truck, PackageCheck, Building2, Store, Package,
   Boxes, Warehouse, Megaphone, MessageSquareWarning, Plug, Users, Settings, ScrollText, Menu, X,
-  Route, FileText, Wallet, LogOut,
+  Route, FileText, Wallet, LogOut, ChartColumn, Layers, Handshake, BadgeCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/ui/logo";
@@ -22,6 +22,7 @@ const ICONS: Record<string, React.ComponentType<{ size?: number; strokeWidth?: n
   customers: Building2, stores: Store, products: Package, inventory: Boxes, warehouses: Warehouse,
   announcements: Megaphone, claims: MessageSquareWarning, ecount: Plug, users: Users,
   settings: Settings, audit: ScrollText, routes: Route, statements: FileText, settlement: Wallet,
+  insights: ChartColumn, grades: Layers, suppliers: Handshake, brands: BadgeCheck,
 };
 
 export function AdminSidebar({ items, userName, roleLabel }: { items: NavItem[]; userName: string; roleLabel: string }) {

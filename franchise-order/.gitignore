@@ -47,3 +47,6 @@ next-env.d.ts
 
 # 화면 캡처
 /screenshots/
+
+# 이카운트 내보내기(개인정보 포함, 커밋 금지)
+/data/

@@ -4,6 +4,8 @@ import { getStoreCatalog, getGeneralCatalog, getCartLines } from "@/lib/franchis
 import { loadDeliveryRule, loadHolidays, nowKst } from "@/lib/domain/order-service";
 import { calcShipDate, formatYmd } from "@/lib/domain/delivery-date";
 import { CartView } from "@/components/franchise/cart-view";
+import { CreditSummary } from "@/components/franchise/credit-summary";
+import { loadCreditStatus } from "@/lib/domain/credit-data";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +13,7 @@ export default async function CartPage() {
   const profile = await requireFranchise();
   const admin = createAdminClient();
 
-  const [storeCatalog, generalCatalog, cartLines, { data: store }, { data: addresses }, rule, holidays] = await Promise.all([
+  const [storeCatalog, generalCatalog, cartLines, { data: store }, { data: addresses }, rule, holidays, credit] = await Promise.all([
     getStoreCatalog(profile.store_id),
     getGeneralCatalog(profile.store_id).catch(() => []),
     getCartLines(profile.store_id, profile.id),
@@ -19,6 +21,7 @@ export default async function CartPage() {
     admin.from("addresses").select("id, label, address1, address2, is_default").eq("store_id", profile.store_id).eq("is_active", true).order("is_default", { ascending: false }),
     loadDeliveryRule(),
     loadHolidays(),
+    loadCreditStatus(profile.store_id),
   ]);
 
   const shipDate = calcShipDate(nowKst(), rule, {
@@ -30,6 +33,7 @@ export default async function CartPage() {
     <main>
       <header className="px-4 pt-4">
         <h1 className="text-lg font-bold">장바구니</h1>
+        <div className="mt-3"><CreditSummary status={credit} compact /></div>
       </header>
       <CartView
         catalog={[...storeCatalog, ...generalCatalog]}

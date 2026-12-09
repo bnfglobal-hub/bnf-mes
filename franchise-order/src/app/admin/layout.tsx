@@ -4,6 +4,7 @@ import { AdminSidebar, type NavItem } from "@/components/admin/sidebar";
 
 const ALL_NAV: (NavItem & { roles?: string[] })[] = [
   { href: "/admin", label: "대시보드", icon: "dashboard", roles: ["super_admin", "hq_admin"] },
+  { href: "/admin/insights", label: "경영 지표", icon: "insights", roles: ["super_admin", "hq_admin"] },
   { href: "/admin/orders", label: "주문관리", icon: "orders" },
   { href: "/admin/picking", label: "피킹관리", icon: "picking" },
   { href: "/admin/shipping", label: "출고·배송", icon: "shipping" },
@@ -11,6 +12,9 @@ const ALL_NAV: (NavItem & { roles?: string[] })[] = [
   { href: "/admin/statements", label: "거래명세서", icon: "statements" },
   { href: "/admin/stores", label: "가맹점관리", icon: "stores", roles: ["super_admin", "hq_admin"] },
   { href: "/admin/products", label: "상품관리", icon: "products", roles: ["super_admin", "hq_admin"] },
+  { href: "/admin/price-grades", label: "단가 등급", icon: "grades", roles: ["super_admin", "hq_admin"] },
+  { href: "/admin/suppliers", label: "협력사", icon: "suppliers", roles: ["super_admin", "hq_admin"] },
+  { href: "/admin/brands", label: "브랜드·로고", icon: "brands", roles: ["super_admin", "hq_admin"] },
   { href: "/admin/trade-import", label: "거래품목 가져오기", icon: "customers", roles: ["super_admin", "hq_admin"] },
   { href: "/admin/inventory", label: "재고현황", icon: "inventory" },
   { href: "/admin/settlement", label: "정산·미수금", icon: "settlement", roles: ["super_admin", "hq_admin"] },

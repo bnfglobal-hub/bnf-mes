@@ -32,6 +32,7 @@ export default async function SettlementPage({ searchParams }: { searchParams: P
             <button className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white">조회</button>
           </form>
           <Link href={`/admin/settlement/export?month=${month}`} className="flex h-10 items-center rounded-lg border border-border bg-surface px-3 text-sm font-semibold">엑셀(CSV)</Link>
+          <Link href={`/admin/settlement/tax-invoice?month=${month}`} className="flex h-10 items-center rounded-lg border border-border bg-surface px-3 text-sm font-semibold" title="가맹점별 과세·면세 월 합계">세금계산서용 합계</Link>
         </div>
       </div>
       <p className="mt-1 text-xs text-muted">청구액 = 출고된 주문(출고·부분출고·배송완료)의 합계금액, 출고예정일 기준. 미수금 = 이월 + 당월 청구 − 당월 입금.</p>

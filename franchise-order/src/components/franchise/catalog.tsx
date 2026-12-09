@@ -179,6 +179,8 @@ export function Catalog({
                         <div className="flex flex-wrap items-center gap-1">
                           <Badge className={STORAGE_COLOR[item.storageType]}>{STORAGE_LABEL[item.storageType]}</Badge>
                           {item.isNew && <Badge className="bg-brand-50 text-primary">NEW</Badge>}
+                          {item.isMarketPrice && <Badge className="bg-amber-50 text-amber-700">시가</Badge>}
+                          {item.isSet && <Badge className="bg-sky-50 text-sky-700">세트</Badge>}
                           {item.stockLabel && (
                             <Badge className={item.stockLabel === "품절" ? "bg-red-50 text-danger" : item.stockLabel === "재고 부족" ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-600"}>
                               {item.stockLabel}
@@ -196,6 +198,7 @@ export function Catalog({
                     </div>
                     <div className="mt-1.5 flex items-center justify-between">
                       <p className="text-[15px] font-bold">
+                        {item.isMarketPrice && <span className="mr-1 text-[11px] font-semibold text-amber-700">예상</span>}
                         {formatNumber(item.unitPrice)}원
                         <span className="ml-1 text-[11px] font-normal text-muted">{item.taxType === "TAXABLE" ? "VAT 별도" : "면세"}</span>
                       </p>
@@ -234,6 +237,24 @@ export function Catalog({
                         </div>
                       )}
                     </div>
+                    {item.allowBoxOrder && item.boxQty && !item.isSoldout && (
+                      <div className="mt-1.5 flex items-center justify-end gap-1.5 text-xs">
+                        <span className="text-muted">
+                          {qty > 0 ? `${Math.floor(qty / item.boxQty)}박스 ${qty % item.boxQty ? `+ ${qty % item.boxQty}${item.orderUnit}` : ""}` : "박스로 담기"}
+                        </span>
+                        {qty >= item.boxQty && (
+                          <button className="rounded-lg border border-border px-2 py-1 font-semibold text-gray-600 active:scale-[0.97]" onClick={() => setQty(item, qty - item.boxQty!)}>
+                            −1박스
+                          </button>
+                        )}
+                        <button className="rounded-lg border border-border px-2 py-1 font-semibold text-primary active:scale-[0.97]" onClick={() => setQty(item, qty + item.boxQty!)}>
+                          +1박스 ({item.boxQty}{item.orderUnit})
+                        </button>
+                      </div>
+                    )}
+                    {item.isMarketPrice && (
+                      <p className="mt-1 text-right text-[11px] text-muted">시가 품목은 출고할 때 실제 단가로 정산돼요.</p>
+                    )}
                   </div>
                 </div>
               </li>

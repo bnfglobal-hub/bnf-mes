@@ -92,6 +92,7 @@ export const ROLE_LABEL: Record<string, string> = {
   franchise_owner: "가맹점주",
   franchise_staff: "가맹점 직원",
   brand_hq: "프랜차이즈 본사(열람)",
+  supplier: "협력사(공급사)",
 };
 
 export const DOW_LABEL = ["일", "월", "화", "수", "목", "금", "토"];

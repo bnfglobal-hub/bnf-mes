@@ -40,6 +40,13 @@ async function updateProduct(formData: FormData) {
     is_new: formData.get("is_new") === "on",
     is_recommended: formData.get("is_recommended") === "on",
     is_active: formData.get("is_active") === "on",
+    is_market_price: formData.get("is_market_price") === "on",
+    allow_box_order: formData.get("allow_box_order") === "on",
+    is_set: formData.get("is_set") === "on",
+    requires_trace_no: formData.get("requires_trace_no") === "on",
+    cost_price: formData.get("cost_price") ? Math.max(0, Number(formData.get("cost_price")) || 0) : null,
+    supplier_id: String(formData.get("supplier_id") ?? "") || null,
+    warehouse_id: String(formData.get("warehouse_id") ?? "") || null,
     updated_by: profile.id,
   };
   await admin.from("products").update(patch).eq("id", id);
@@ -52,12 +59,43 @@ async function updateProduct(formData: FormData) {
   redirect("/admin/products");
 }
 
+/** 세트 구성품 추가/삭제 */
+async function addSetItem(formData: FormData) {
+  "use server";
+  const profile = await requireRole(ADMIN_ROLES);
+  const admin = createAdminClient();
+  const setId = String(formData.get("set_id"));
+  const componentId = String(formData.get("component_id") ?? "");
+  const qty = Math.max(1, Math.floor(Number(formData.get("qty") ?? 1)) || 1);
+  if (!componentId || componentId === setId) return;
+  await admin.from("product_set_items").upsert({ set_product_id: setId, component_product_id: componentId, qty }, { onConflict: "set_product_id,component_product_id" });
+  await auditLog({ actorId: profile.id, actorName: profile.full_name, action: "PRODUCT_SET_ITEM_UPSERT", entity: "product_set_items", entityId: `${setId}:${componentId}`, after: { qty } });
+  revalidatePath(`/admin/products/${setId}`);
+}
+
+async function removeSetItem(formData: FormData) {
+  "use server";
+  const profile = await requireRole(ADMIN_ROLES);
+  const admin = createAdminClient();
+  const id = String(formData.get("id"));
+  const setId = String(formData.get("set_id"));
+  await admin.from("product_set_items").delete().eq("id", id).eq("set_product_id", setId);
+  await auditLog({ actorId: profile.id, actorName: profile.full_name, action: "PRODUCT_SET_ITEM_DELETE", entity: "product_set_items", entityId: id });
+  revalidatePath(`/admin/products/${setId}`);
+}
+
 export default async function ProductEditPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await requireRole(ADMIN_ROLES);
   const admin = createAdminClient();
   const { data: p } = await admin.from("products").select("*").eq("id", id).single();
   if (!p) notFound();
+  const [{ data: suppliers }, { data: warehouses }, { data: setItems }, { data: allProducts }] = await Promise.all([
+    admin.from("suppliers").select("id, name").eq("is_active", true).order("name"),
+    admin.from("warehouses").select("id, name").eq("is_active", true).order("name"),
+    admin.from("product_set_items").select("id, qty, products:component_product_id(name, spec)").eq("set_product_id", id),
+    p.is_set ? admin.from("products").select("id, name, spec").eq("is_active", true).eq("is_set", false).neq("id", id).order("name") : Promise.resolve({ data: [] as { id: string; name: string; spec: string | null }[] }),
+  ]);
 
   const CHECKS = [
     { name: "is_active", label: "사용", checked: p.is_active },
@@ -66,6 +104,10 @@ export default async function ProductEditPage({ params }: { params: Promise<{ id
     { name: "is_discontinued", label: "판매중지", checked: p.is_discontinued },
     { name: "is_new", label: "신상품", checked: p.is_new },
     { name: "is_recommended", label: "추천상품", checked: p.is_recommended },
+    { name: "is_market_price", label: "시가 품목 (출고 시 단가 확정)", checked: p.is_market_price },
+    { name: "allow_box_order", label: "박스 단위 주문 허용", checked: p.allow_box_order },
+    { name: "is_set", label: "세트 품목", checked: p.is_set },
+    { name: "requires_trace_no", label: "축산물 이력번호 필요", checked: p.requires_trace_no },
   ];
 
   return (
@@ -100,6 +142,19 @@ export default async function ProductEditPage({ params }: { params: Promise<{ id
           <div><Label>최소주문수량</Label><Input name="min_order_qty" type="number" min={1} defaultValue={p.min_order_qty} /></div>
           <div><Label>최대주문수량</Label><Input name="max_order_qty" type="number" min={1} defaultValue={p.max_order_qty ?? undefined} /></div>
           <div><Label>수량 증감단위</Label><Input name="qty_step" type="number" min={1} defaultValue={p.qty_step} /></div>
+          <div><Label>매입 원가(원)</Label><Input name="cost_price" type="number" min={0} defaultValue={p.cost_price != null ? Number(p.cost_price) : undefined} placeholder="경영 지표 마진 계산용" /></div>
+          <div><Label>협력사(직송)</Label>
+            <Select name="supplier_id" defaultValue={p.supplier_id ?? ""}>
+              <option value="">없음(우리 물류센터 출고)</option>
+              {(suppliers ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </Select>
+          </div>
+          <div><Label>담당 물류센터</Label>
+            <Select name="warehouse_id" defaultValue={p.warehouse_id ?? ""}>
+              <option value="">가맹점 기본 창고 따름</option>
+              {(warehouses ?? []).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </Select>
+          </div>
           <div className="col-span-2 md:col-span-3"><Label>썸네일 URL</Label><Input name="thumbnail_url" defaultValue={p.thumbnail_url ?? ""} /></div>
           <div className="col-span-2 md:col-span-3"><Label>설명</Label><Input name="description" defaultValue={p.description ?? ""} maxLength={500} /></div>
         </div>
@@ -112,6 +167,39 @@ export default async function ProductEditPage({ params }: { params: Promise<{ id
         </div>
         <Button type="submit" className="mt-5">저장</Button>
       </form>
+
+      {p.is_set && (
+        <section className="mt-4 rounded-2xl border border-border bg-surface p-5">
+          <h2 className="font-bold">세트 구성품</h2>
+          <p className="mt-1 text-xs text-muted">세트 1개를 주문하면 피킹 리스트에 아래 구성품이 함께 표시됩니다.</p>
+          <ul className="mt-3 divide-y divide-border text-sm">
+            {(setItems ?? []).map((si) => {
+              const c = si.products as unknown as { name: string; spec: string | null } | null;
+              return (
+                <li key={si.id} className="flex items-center justify-between py-2">
+                  <span>{c?.name} {c?.spec ? <span className="text-muted">({c.spec})</span> : null} × {si.qty}</span>
+                  <form action={removeSetItem}>
+                    <input type="hidden" name="id" value={si.id} /><input type="hidden" name="set_id" value={p.id} />
+                    <Button type="submit" size="sm" variant="outline">빼기</Button>
+                  </form>
+                </li>
+              );
+            })}
+            {(setItems ?? []).length === 0 && <li className="py-2 text-muted">아직 구성품이 없습니다.</li>}
+          </ul>
+          <form action={addSetItem} className="mt-3 flex flex-wrap items-end gap-2">
+            <input type="hidden" name="set_id" value={p.id} />
+            <div className="min-w-60 flex-1"><Label>구성품</Label>
+              <Select name="component_id" required defaultValue="">
+                <option value="" disabled>상품 선택</option>
+                {(allProducts ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}{x.spec ? ` (${x.spec})` : ""}</option>)}
+              </Select>
+            </div>
+            <div className="w-24"><Label>수량</Label><Input name="qty" type="number" min={1} defaultValue={1} /></div>
+            <Button type="submit">추가</Button>
+          </form>
+        </section>
+      )}
     </div>
   );
 }

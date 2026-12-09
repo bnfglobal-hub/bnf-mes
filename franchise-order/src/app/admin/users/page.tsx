@@ -11,10 +11,11 @@ export const dynamic = "force-dynamic";
 export default async function UsersAdminPage() {
   const me = await requireRole(ADMIN_ROLES);
   const admin = createAdminClient();
-  const [{ data: users }, { data: stores }, { data: brands }] = await Promise.all([
-    admin.from("profiles").select("*, stores(name), brands(name)").order("created_at", { ascending: false }).limit(200),
+  const [{ data: users }, { data: stores }, { data: brands }, { data: suppliers }] = await Promise.all([
+    admin.from("profiles").select("*, stores(name), brands(name), suppliers(name)").order("created_at", { ascending: false }).limit(200),
     admin.from("stores").select("id, name").eq("is_active", true).order("name"),
     admin.from("brands").select("id, name").eq("is_active", true).order("name"),
+    admin.from("suppliers").select("id, name").eq("is_active", true).order("name"),
   ]);
 
   return (
@@ -24,7 +25,7 @@ export default async function UsersAdminPage() {
       <Card className="mt-4">
         <CardHeader><CardTitle>새 계정 생성</CardTitle></CardHeader>
         <CardContent>
-          <UserCreateForm stores={stores ?? []} brands={brands ?? []} isSuperAdmin={me.role === "super_admin"} />
+          <UserCreateForm stores={stores ?? []} brands={brands ?? []} suppliers={suppliers ?? []} isSuperAdmin={me.role === "super_admin"} />
         </CardContent>
       </Card>
 
@@ -40,7 +41,7 @@ export default async function UsersAdminPage() {
                 <td className="px-3 py-2.5 font-mono text-xs">{u.username}</td>
                 <td className="px-3 py-2.5 font-medium">{u.full_name}</td>
                 <td className="px-3 py-2.5">{ROLE_LABEL[u.role]}</td>
-                <td className="px-3 py-2.5">{(u.stores as { name?: string } | null)?.name ?? ((u.brands as { name?: string } | null)?.name ? `[본사] ${(u.brands as { name?: string }).name}` : "-")}</td>
+                <td className="px-3 py-2.5">{(u.stores as { name?: string } | null)?.name ?? ((u.brands as { name?: string } | null)?.name ? `[본사] ${(u.brands as { name?: string }).name}` : (u.suppliers as { name?: string } | null)?.name ? `[협력사] ${(u.suppliers as { name?: string }).name}` : "-")}</td>
                 <td className="px-3 py-2.5 text-xs text-muted">{formatDateTime(u.created_at)}</td>
                 <td className="px-3 py-2.5">{u.is_active ? <Badge className="bg-emerald-50 text-emerald-600">활성</Badge> : <Badge className="bg-gray-100 text-gray-500">중지</Badge>}</td>
                 <td className="px-3 py-2.5">

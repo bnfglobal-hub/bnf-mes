@@ -4,12 +4,11 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireRole, ADMIN_ROLES, STAFF_ROLES } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { changeOrderStatus } from "@/lib/domain/order-service";
+import { changeOrderStatus, applyOrderItemChanges } from "@/lib/domain/order-service";
 import { processSyncQueue, syncStocks, getEcountClient, getEcountReadClient, queueOrderPush, importEcountItems } from "@/lib/ecount/service";
 import { auditLog } from "@/lib/audit";
 import { notifyStore } from "@/lib/notify";
 import { usernameToEmail, isValidUsername, normalizeUsername, INITIAL_PASSWORD } from "@/lib/login-domain";
-import { calcLine, type TaxType } from "@/lib/domain/pricing";
 
 // ---------- 주문 ----------
 
@@ -40,47 +39,34 @@ export async function bulkConfirmAction(orderIds: string[]) {
 export async function updateOrderItemsAction(orderId: string, changes: { orderItemId: string; qty: number }[], reason: string) {
   const profile = await requireRole(ADMIN_ROLES);
   const admin = createAdminClient();
-  const { data: order } = await admin.from("orders").select("*, order_items(*), stores(delivery_fee, free_delivery_threshold, min_amount_basis)").eq("id", orderId).single();
+  const { data: order } = await admin.from("orders").select("status").eq("id", orderId).single();
   if (!order) return { ok: false, error: "주문을 찾을 수 없습니다." };
   if (!["PENDING", "CONFIRMED"].includes(order.status)) return { ok: false, error: "접수/확정 상태에서만 수정할 수 있습니다." };
+  const res = await applyOrderItemChanges(orderId, changes);
+  if (!res.ok) return { ok: false, error: res.error };
 
-  const before: Record<string, number> = {};
-  const after: Record<string, number> = {};
-  for (const ch of changes) {
-    const item = (order.order_items as Array<Record<string, unknown>>).find((i) => i.id === ch.orderItemId);
-    if (!item) continue;
-    before[String((item.product_snapshot as { name: string }).name)] = Number(item.qty);
-    after[String((item.product_snapshot as { name: string }).name)] = ch.qty;
-    if (ch.qty === 0) {
-      await admin.from("order_items").delete().eq("id", ch.orderItemId);
-    } else {
-      const snap = item.product_snapshot as { tax_type?: string };
-      const amounts = calcLine({ qty: ch.qty, unitPrice: Number(item.unit_price), taxType: (snap.tax_type ?? "TAXABLE") as TaxType });
-      await admin.from("order_items").update({ qty: ch.qty, supply_amount: amounts.supplyAmount, vat_amount: amounts.vatAmount }).eq("id", ch.orderItemId);
-    }
-  }
-
-  // 합계 재계산
-  const { data: items } = await admin.from("order_items").select("supply_amount, vat_amount, product_id, qty").eq("order_id", orderId);
-  const supply = (items ?? []).reduce((s, i) => s + Number(i.supply_amount), 0);
-  const vat = (items ?? []).reduce((s, i) => s + Number(i.vat_amount), 0);
-  const st = order.stores;
-  const basisAmount = st?.min_amount_basis === "WITH_VAT" ? supply + vat : supply;
-  let deliveryFee = Number(order.delivery_fee);
-  if (st?.free_delivery_threshold != null) deliveryFee = basisAmount >= Number(st.free_delivery_threshold) ? 0 : Number(st.delivery_fee);
-  await admin.from("orders").update({ supply_amount: supply, vat_amount: vat, delivery_fee: deliveryFee, total_amount: supply + vat + deliveryFee }).eq("id", orderId);
-
-  // 재고 예약 갱신
-  await admin.from("inventory_reservations").update({ released: true }).eq("order_id", orderId);
-  if ((items ?? []).length > 0) {
-    await admin.from("inventory_reservations").insert((items ?? []).map((i) => ({
-      order_id: orderId, product_id: i.product_id, warehouse_id: order.warehouse_id, qty: i.qty,
-    })));
-  }
-
-  await auditLog({ actorId: profile.id, actorName: profile.full_name, action: "ORDER_ITEMS_UPDATE", entity: "orders", entityId: orderId, before, after: { ...after, reason } });
+  await auditLog({ actorId: profile.id, actorName: profile.full_name, action: "ORDER_ITEMS_UPDATE", entity: "orders", entityId: orderId, before: res.before, after: { ...res.after, reason } });
   await admin.from("order_status_histories").insert({ order_id: orderId, from_status: order.status, to_status: order.status, changed_by: profile.id, reason: `수량 수정: ${reason}` });
-  await notifyStore(order.store_id, "ORDER_UPDATED", "주문이 수정되었습니다", `${order.order_no} — ${reason}`, `/app/orders/${orderId}`);
+  await notifyStore(res.storeId!, "ORDER_UPDATED", "주문이 수정되었습니다", `${res.orderNo} — ${reason}`, `/app/orders/${orderId}`);
+  revalidatePath(`/admin/orders/${orderId}`);
+  return { ok: true };
+}
+
+/** 시가 단가 확정 · 축산물 이력번호 입력 (출고 전후 모두 가능, 취소/반려 제외) */
+export async function updateOrderLineDetailsAction(orderId: string, changes: { orderItemId: string; unitPrice?: number; traceNo?: string | null }[]) {
+  const profile = await requireRole(STAFF_ROLES);
+  const admin = createAdminClient();
+  const { data: order } = await admin.from("orders").select("status").eq("id", orderId).single();
+  if (!order) return { ok: false, error: "주문을 찾을 수 없습니다." };
+  if (["CANCELLED", "REJECTED"].includes(order.status)) return { ok: false, error: "취소·반려된 주문입니다." };
+  for (const c of changes) {
+    if (c.unitPrice !== undefined && (!Number.isFinite(c.unitPrice) || c.unitPrice < 0 || c.unitPrice > 100_000_000)) return { ok: false, error: "단가를 확인해 주세요." };
+    if (c.traceNo && c.traceNo.length > 40) return { ok: false, error: "이력번호가 너무 깁니다." };
+  }
+  if (profile.role === "warehouse" && changes.some((c) => c.unitPrice !== undefined)) return { ok: false, error: "단가는 관리자만 확정할 수 있습니다." };
+  const res = await applyOrderItemChanges(orderId, changes);
+  if (!res.ok) return { ok: false, error: res.error };
+  await auditLog({ actorId: profile.id, actorName: profile.full_name, action: "ORDER_LINE_DETAILS", entity: "orders", entityId: orderId, before: res.before, after: res.after });
   revalidatePath(`/admin/orders/${orderId}`);
   return { ok: true };
 }
@@ -306,9 +292,10 @@ const userSchema = z.object({
   username: z.string().min(2).max(30),
   password: z.string().min(4).max(100).optional(), // 미입력 시 초기 비밀번호 1234
   fullName: z.string().min(1).max(50),
-  role: z.enum(["super_admin", "hq_admin", "warehouse", "franchise_owner", "franchise_staff", "brand_hq"]),
+  role: z.enum(["super_admin", "hq_admin", "warehouse", "franchise_owner", "franchise_staff", "brand_hq", "supplier"]),
   storeId: z.string().uuid().optional(),
   brandId: z.string().uuid().optional(),
+  supplierId: z.string().uuid().optional(),
   phone: z.string().max(20).optional(),
 });
 
@@ -326,7 +313,12 @@ export async function createUserAction(input: z.infer<typeof userSchema>) {
     return { ok: false, error: "프랜차이즈 본사 계정은 브랜드를 선택해야 합니다." };
   }
   // 데이터 분리: 본사 계정은 브랜드만, 가맹점 계정은 가맹점만, 물류 직원은 둘 다 없음
-  const scope = parsed.data.role === "brand_hq"
+  if (parsed.data.role === "supplier" && !parsed.data.supplierId) {
+    return { ok: false, error: "협력사 계정은 협력사를 선택해야 합니다." };
+  }
+  const scope = parsed.data.role === "supplier"
+    ? { store_id: null, brand_id: null, supplier_id: parsed.data.supplierId! }
+    : parsed.data.role === "brand_hq"
     ? { store_id: null, brand_id: parsed.data.brandId! }
     : ["franchise_owner", "franchise_staff"].includes(parsed.data.role)
       ? { store_id: parsed.data.storeId!, brand_id: null }

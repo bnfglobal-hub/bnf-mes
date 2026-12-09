@@ -4,7 +4,7 @@ import { LoginForm } from "./login-form";
 import { demoLoginAction } from "./demo-actions";
 import { DEMO_PORTALS, isDemoLoginEnabled, type DemoPortal } from "@/lib/demo";
 
-const ICONS: Record<DemoPortal, string> = { store: "🏪", logistics: "🚚", brand: "🏢" };
+const ICONS: Record<DemoPortal, string> = { store: "🏪", logistics: "🚚", brand: "🏢", supplier: "🤝" };
 
 export default function LoginPage() {
   const demo = isDemoLoginEnabled() ? (
@@ -12,7 +12,7 @@ export default function LoginPage() {
       <p className="mb-3 text-center text-xs font-semibold text-amber-700 dark:text-amber-300">
         테스트 버전 · 버튼을 누르면 바로 들어가 볼 수 있어요
       </p>
-      <div className="stagger grid grid-cols-3 gap-2">
+      <div className="stagger grid grid-cols-2 gap-2">
         {(Object.keys(DEMO_PORTALS) as DemoPortal[]).map((key) => (
           <form key={key} action={demoLoginAction}>
             <input type="hidden" name="portal" value={key} />

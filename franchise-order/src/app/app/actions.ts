@@ -4,7 +4,10 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireFranchise } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { placeOrder } from "@/lib/domain/order-service";
+import { placeOrder, applyOrderItemChanges, canStoreEditOrder } from "@/lib/domain/order-service";
+import { validateQty, checkMinOrderAmount, type MinAmountBasis } from "@/lib/domain/pricing";
+import { loadCreditStatus } from "@/lib/domain/credit-data";
+import { checkCredit } from "@/lib/domain/credit";
 import { rateLimit } from "@/lib/rate-limit";
 import { notifyAdmins } from "@/lib/notify";
 
@@ -189,4 +192,67 @@ export async function markAnnouncementReadAction(announcementId: string): Promis
   const profile = await requireFranchise();
   const admin = createAdminClient();
   await admin.from("announcement_reads").upsert({ announcement_id: announcementId, profile_id: profile.id });
+}
+
+// ---------- 가맹점 주문 직접 수정 (접수 상태 + 마감 전) ----------
+
+const editSchema = z.array(z.object({ orderItemId: z.string().uuid(), qty: z.number().int().min(0).max(9999) })).min(1).max(200);
+
+export async function editMyOrderAction(orderId: string, changes: { orderItemId: string; qty: number }[]): Promise<{ ok: boolean; error?: string }> {
+  const profile = await requireFranchise();
+  const parsed = editSchema.safeParse(changes);
+  if (!parsed.success) return { ok: false, error: "수량을 확인해 주세요." };
+  const admin = createAdminClient();
+  const { data: order } = await admin.from("orders")
+    .select("id, order_no, status, store_id, delivery_fee, order_items(id, qty, unit_price, product_snapshot, product_id), stores(order_cutoff, min_order_amount, min_amount_basis, delivery_fee, free_delivery_threshold)")
+    .eq("id", orderId).single();
+  if (!order || order.store_id !== profile.store_id) return { ok: false, error: "주문을 찾을 수 없습니다." };
+  const store = order.stores as unknown as { order_cutoff: string | null; min_order_amount: number; min_amount_basis: string; delivery_fee: number; free_delivery_threshold: number | null };
+  const can = await canStoreEditOrder(order, store);
+  if (!can.ok) return { ok: false, error: can.reason };
+
+  const items = order.order_items as { id: string; qty: number; unit_price: number; product_id: string; product_snapshot: { name: string; tax_type?: string } }[];
+  const qtyById = new Map(items.map((i) => [i.id, Number(i.qty)]));
+  for (const c of parsed.data) {
+    if (!qtyById.has(c.orderItemId)) return { ok: false, error: "주문에 없는 품목입니다." };
+    qtyById.set(c.orderItemId, c.qty);
+  }
+  if ([...qtyById.values()].every((q) => q === 0)) return { ok: false, error: "모든 품목을 빼려면 주문 취소 요청을 이용해 주세요." };
+
+  // 수량 규칙 (품목 기본값 기준)
+  const { data: products } = await admin.from("products").select("id, name, min_order_qty, max_order_qty, qty_step").in("id", items.map((i) => i.product_id));
+  const pMap = new Map((products ?? []).map((p) => [p.id, p]));
+  for (const c of parsed.data) {
+    if (c.qty === 0) continue;
+    const it = items.find((i) => i.id === c.orderItemId)!;
+    const p = pMap.get(it.product_id);
+    if (p) {
+      const v = validateQty(c.qty, { minQty: p.min_order_qty, maxQty: p.max_order_qty, step: p.qty_step });
+      if (!v.ok) return { ok: false, error: `${p.name}: ${v.message}` };
+    }
+  }
+
+  // 최소주문금액·한도 사전 확인
+  let supply = 0, vat = 0;
+  for (const it of items) {
+    const q = qtyById.get(it.id) ?? 0;
+    const lineSupply = Number(it.unit_price) * q;
+    supply += lineSupply;
+    if ((it.product_snapshot.tax_type ?? "TAXABLE") === "TAXABLE") vat += Math.floor(lineSupply * 0.1);
+  }
+  const basis = store.min_amount_basis as MinAmountBasis;
+  const basisAmount = basis === "WITH_VAT" ? supply + vat : supply;
+  const fee = store.free_delivery_threshold != null && basisAmount >= Number(store.free_delivery_threshold) ? 0 : Number(store.delivery_fee);
+  const min = checkMinOrderAmount({ supplyAmount: supply, vatAmount: vat }, Number(store.min_order_amount), basis);
+  if (!min.ok) return { ok: false, error: `최소 주문금액까지 ${min.shortage.toLocaleString()}원 부족합니다.` };
+  const credit = checkCredit(await loadCreditStatus(profile.store_id, orderId), supply + vat + fee);
+  if (!credit.ok) return { ok: false, error: credit.message };
+
+  const res = await applyOrderItemChanges(orderId, parsed.data);
+  if (!res.ok) return { ok: false, error: res.error };
+  await admin.from("order_status_histories").insert({ order_id: orderId, from_status: "PENDING", to_status: "PENDING", changed_by: profile.id, reason: "가맹점 주문 수정" });
+  await notifyAdmins("ORDER_PLACED", "가맹점이 주문을 수정했습니다", `${order.order_no}`, `/admin/orders/${orderId}`);
+  revalidatePath(`/app/orders/${orderId}`);
+  revalidatePath("/app", "layout");
+  return { ok: true };
 }

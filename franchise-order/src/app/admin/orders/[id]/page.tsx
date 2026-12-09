@@ -8,6 +8,7 @@ import { ORDER_STATUS_LABEL, ORDER_STATUS_COLOR, ERP_STATUS_LABEL, ERP_STATUS_CO
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { OrderActions, OrderItemEditor } from "@/components/admin/order-actions";
+import { OrderLineDetails, type LineDetail } from "@/components/admin/order-line-details";
 
 export const dynamic = "force-dynamic";
 
@@ -18,13 +19,25 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
 
   const { data: order } = await admin
     .from("orders")
-    .select("*, order_items(*), stores(name, store_code, phone, ecount_customer_code), order_status_histories(*, profiles(full_name)), ecount_sync_jobs(*)")
+    .select("*, order_items(*, suppliers(name)), stores(name, store_code, phone, ecount_customer_code), order_status_histories(*, profiles(full_name)), ecount_sync_jobs(*)")
     .eq("id", id)
     .single();
   if (!order) notFound();
 
   const shipTo = order.ship_to as { address1?: string; address2?: string; receiver?: string; phone?: string; delivery_note?: string } | null;
   const isAdmin = ["super_admin", "hq_admin"].includes(profile.role);
+  const detailLines: LineDetail[] = (order.order_items as Array<Record<string, unknown>>)
+    .map((it) => {
+      const snap = it.product_snapshot as { name: string; is_market_price?: boolean; requires_trace_no?: boolean };
+      return {
+        id: it.id as string, name: snap.name, qty: Number(it.qty), unitPrice: Number(it.unit_price),
+        marketPrice: !!snap.is_market_price, pricePending: !!it.price_pending, needsTrace: !!snap.requires_trace_no,
+        traceNo: (it.trace_no as string | null) ?? null,
+        supplierName: (it.suppliers as { name?: string } | null)?.name ?? null,
+        supplierShippedAt: (it.supplier_shipped_at as string | null) ?? null,
+      };
+    })
+    .filter((l) => l.marketPrice || l.needsTrace || l.traceNo || l.supplierName);
 
   return (
     <div className="max-w-5xl">
@@ -93,6 +106,15 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
           </div>
         </CardContent>
       </Card>
+
+      {detailLines.length > 0 && (
+        <Card className="mt-4">
+          <CardHeader><CardTitle>시가 단가 · 이력번호 · 협력사 출고</CardTitle></CardHeader>
+          <CardContent>
+            <OrderLineDetails orderId={order.id} lines={detailLines} canPrice={isAdmin} locked={["CANCELLED", "REJECTED"].includes(order.status)} />
+          </CardContent>
+        </Card>
+      )}
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card>

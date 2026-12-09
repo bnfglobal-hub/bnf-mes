@@ -11,6 +11,8 @@ import { formatNumber, formatDate } from "@/lib/utils";
 import { ORDER_STATUS_LABEL, ORDER_STATUS_COLOR } from "@/lib/constants";
 import { Badge } from "@/components/ui/badge";
 import { ReorderButton } from "@/components/franchise/reorder-button";
+import { CreditSummary } from "@/components/franchise/credit-summary";
+import { loadCreditStatus } from "@/lib/domain/credit-data";
 
 export const dynamic = "force-dynamic";
 
@@ -18,14 +20,18 @@ export default async function HomePage() {
   const profile = await requireFranchise();
   const admin = createAdminClient();
 
-  const [{ data: store }, rule, holidays, cartLines, catalog, generalCatalog] = await Promise.all([
+  const [{ data: store }, rule, holidays, cartLines, catalog, generalCatalog, credit] = await Promise.all([
     admin.from("stores").select("*").eq("id", profile.store_id).single(),
     loadDeliveryRule(),
     loadHolidays(),
     getCartLines(profile.store_id, profile.id),
     getStoreCatalog(profile.store_id),
     getGeneralCatalog(profile.store_id).catch(() => []),
+    loadCreditStatus(profile.store_id),
   ]);
+  const { data: brand } = store?.brand_id
+    ? await admin.from("brands").select("name, logo_url").eq("id", store.brand_id).maybeSingle()
+    : { data: null };
   const fullCatalog = [...catalog, ...generalCatalog];
 
   const rls = await createClient(); // 공지는 RLS로 우리 가맹점 대상만 (다른 브랜드 공지 노출 방지)
@@ -60,9 +66,15 @@ export default async function HomePage() {
     <main className="px-4 pt-4">
       {/* 헤더 */}
       <header className="mb-4 flex items-center justify-between">
-        <div>
-          <p className="text-xs text-muted">안녕하세요</p>
-          <h1 className="text-lg font-bold">{store?.name}</h1>
+        <div className="flex items-center gap-3">
+          {brand?.logo_url && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={brand.logo_url} alt={brand.name ?? "브랜드 로고"} className="h-10 w-10 rounded-xl border border-border bg-surface object-contain p-1" />
+          )}
+          <div>
+            <p className="text-xs text-muted">안녕하세요</p>
+            <h1 className="text-lg font-bold">{store?.name}</h1>
+          </div>
         </div>
         <Link href="/app/my/notifications" className="relative rounded-full p-2 hover:bg-gray-50" aria-label="알림">
           <Bell size={22} />
@@ -73,6 +85,8 @@ export default async function HomePage() {
           )}
         </Link>
       </header>
+
+      <div className="mb-3"><CreditSummary status={credit} /></div>
 
       {/* 주문 가능 상태 카드 */}
       <section className={`rounded-2xl p-4 ${canOrderNow ? "bg-primary-light" : "bg-gray-50"}`}>

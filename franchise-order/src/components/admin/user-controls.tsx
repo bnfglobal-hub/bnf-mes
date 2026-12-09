@@ -7,13 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { ROLE_LABEL } from "@/lib/constants";
 
-export function UserCreateForm({ stores, brands, isSuperAdmin }: { stores: { id: string; name: string }[]; brands: { id: string; name: string }[]; isSuperAdmin: boolean }) {
+export function UserCreateForm({ stores, brands, suppliers = [], isSuperAdmin }: { stores: { id: string; name: string }[]; brands: { id: string; name: string }[]; suppliers?: { id: string; name: string }[]; isSuperAdmin: boolean }) {
   const router = useRouter();
-  const [form, setForm] = useState({ username: "", password: "", fullName: "", role: "franchise_owner", storeId: "", brandId: "", phone: "" });
+  const [form, setForm] = useState({ username: "", password: "", fullName: "", role: "franchise_owner", storeId: "", brandId: "", supplierId: "", phone: "" });
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const isFranchise = ["franchise_owner", "franchise_staff"].includes(form.role);
   const isBrand = form.role === "brand_hq";
+  const isSupplier = form.role === "supplier";
 
   return (
     <div>
@@ -26,7 +27,14 @@ export function UserCreateForm({ stores, brands, isSuperAdmin }: { stores: { id:
             {Object.entries(ROLE_LABEL).filter(([k]) => isSuperAdmin || k !== "super_admin").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
         </div>
-        {isBrand ? (
+        {isSupplier ? (
+          <div><Label>소속 협력사 *</Label>
+            <Select value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })}>
+              <option value="">선택</option>
+              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </Select>
+          </div>
+        ) : isBrand ? (
           <div><Label>소속 브랜드 *</Label>
             <Select value={form.brandId} onChange={(e) => setForm({ ...form, brandId: e.target.value })}>
               <option value="">선택</option>
@@ -49,10 +57,10 @@ export function UserCreateForm({ stores, brands, isSuperAdmin }: { stores: { id:
         onClick={() => startTransition(async () => {
           const r = await createUserAction({
             username: form.username.trim(), password: form.password || undefined, fullName: form.fullName.trim(),
-            role: form.role as "hq_admin", storeId: isFranchise ? form.storeId || undefined : undefined, brandId: isBrand ? form.brandId || undefined : undefined, phone: form.phone || undefined,
+            role: form.role as "hq_admin", storeId: isFranchise ? form.storeId || undefined : undefined, brandId: isBrand ? form.brandId || undefined : undefined, supplierId: isSupplier ? form.supplierId || undefined : undefined, phone: form.phone || undefined,
           });
           setMsg(r.ok ? `계정이 생성되었습니다. (초기 비밀번호: ${form.password || "1234"})` : r.error ?? "실패");
-          if (r.ok) { setForm({ username: "", password: "", fullName: "", role: form.role, storeId: form.storeId, brandId: form.brandId, phone: "" }); router.refresh(); }
+          if (r.ok) { setForm({ username: "", password: "", fullName: "", role: form.role, storeId: form.storeId, brandId: form.brandId, supplierId: form.supplierId, phone: "" }); router.refresh(); }
         })}>
         {pending ? "생성 중..." : "계정 생성"}
       </Button>

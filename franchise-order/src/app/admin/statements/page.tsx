@@ -5,7 +5,7 @@ import { PrintButton } from "@/components/admin/picking-controls";
 
 export const dynamic = "force-dynamic";
 
-type Item = { qty: number; shipped_qty: number; unit_price: number; supply_amount: number; vat_amount: number; product_snapshot: { name: string; spec?: string; order_unit?: string; ecount_item_code?: string } };
+type Item = { qty: number; shipped_qty: number; unit_price: number; supply_amount: number; vat_amount: number; trace_no?: string | null; product_snapshot: { name: string; spec?: string; order_unit?: string; ecount_item_code?: string } };
 
 /** 거래명세서 인쇄: ?id=주문ID (1건) 또는 ?date=출고예정일 (그날 출고분 전체, 가맹점마다 한 장) */
 export default async function StatementsPage({ searchParams }: { searchParams: Promise<{ id?: string; date?: string }> }) {
@@ -15,7 +15,7 @@ export default async function StatementsPage({ searchParams }: { searchParams: P
   const admin = createAdminClient();
 
   let q = admin.from("orders")
-    .select("id, order_no, planned_ship_date, supply_amount, vat_amount, delivery_fee, total_amount, memo, ship_to, stores(name, biz_no, ceo_name, phone, address1, address2, delivery_zone), order_items(qty, shipped_qty, unit_price, supply_amount, vat_amount, product_snapshot)")
+    .select("id, order_no, planned_ship_date, supply_amount, vat_amount, delivery_fee, total_amount, memo, ship_to, stores(name, biz_no, ceo_name, phone, address1, address2, delivery_zone), order_items(qty, shipped_qty, unit_price, supply_amount, vat_amount, trace_no, product_snapshot)")
     .order("order_no");
   q = sp.id ? q.eq("id", sp.id) : q.eq("planned_ship_date", date).in("status", ["CONFIRMED", "PICKING", "PICKED", "SHIPPED", "PARTIALLY_SHIPPED", "DELIVERED"]);
   const [{ data: orders }, { data: hq }] = await Promise.all([q, admin.from("headquarters").select("name, biz_no, phone, address").limit(1).maybeSingle()]);
@@ -68,7 +68,7 @@ export default async function StatementsPage({ searchParams }: { searchParams: P
                 {items.map((it, i) => (
                   <tr key={i}>
                     <td className="border border-border px-2 py-1 text-center">{i + 1}</td>
-                    <td className="border border-border px-2 py-1">{it.product_snapshot.name}</td>
+                    <td className="border border-border px-2 py-1">{it.product_snapshot.name}{it.trace_no ? <span className="block text-[10px] text-muted">이력번호 {it.trace_no}</span> : null}</td>
                     <td className="border border-border px-2 py-1">{it.product_snapshot.spec ?? ""}</td>
                     <td className="border border-border px-2 py-1 text-center">{it.product_snapshot.order_unit ?? ""}</td>
                     <td className="border border-border px-2 py-1 text-right tabular-nums">{formatNumber(it.qty)}</td>

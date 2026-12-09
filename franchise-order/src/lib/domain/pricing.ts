@@ -51,15 +51,17 @@ export function calcOrderTotals(
   return { supplyAmount: supply, vatAmount: vat, deliveryFee, totalAmount: supply + vat + deliveryFee };
 }
 
-/** 가맹점 단가 우선순위: 기간 유효한 store_prices > store_products.custom_price > 할인율 적용 > 기본 공급가 */
+/** 가맹점 단가 우선순위: 기간 유효한 store_prices > store_products.custom_price > 단가 등급 > 할인율 적용 > 기본 공급가 */
 export function resolveUnitPrice(args: {
   basePrice: number;
   customPrice?: number | null;
   discountRate?: number | null;
   periodPrice?: number | null; // 오늘 유효한 store_prices.price
+  gradePrice?: number | null;  // 가맹점 단가 등급의 품목 단가
 }): number {
   if (args.periodPrice != null) return args.periodPrice;
   if (args.customPrice != null) return args.customPrice;
+  if (args.gradePrice != null) return args.gradePrice;
   if (args.discountRate != null && args.discountRate > 0) {
     return Math.round(args.basePrice * (1 - args.discountRate / 100));
   }

@@ -48,13 +48,16 @@ async function updateStore(formData: FormData) {
     order_blocked: formData.get("order_blocked") === "on",
     is_dormant: formData.get("is_dormant") === "on",
     admin_memo: String(formData.get("admin_memo") ?? "").trim() || null,
+    payment_mode: formData.get("payment_mode") === "PREPAID" ? "PREPAID" : "POSTPAID",
+    credit_limit: formData.get("credit_limit") ? Math.max(0, Number(formData.get("credit_limit")) || 0) : null,
+    price_grade_id: String(formData.get("price_grade_id") ?? "") || null,
     updated_by: profile.id,
   };
   await admin.from("stores").update(patch).eq("id", id);
   await auditLog({
     actorId: profile.id, actorName: profile.full_name, action: "STORE_UPDATE", entity: "stores", entityId: id,
-    before: { min_order_amount: before.min_order_amount, order_blocked: before.order_blocked, is_active: before.is_active },
-    after: { min_order_amount: patch.min_order_amount, order_blocked: patch.order_blocked, is_active: patch.is_active },
+    before: { min_order_amount: before.min_order_amount, order_blocked: before.order_blocked, is_active: before.is_active, payment_mode: before.payment_mode, credit_limit: before.credit_limit, price_grade_id: before.price_grade_id },
+    after: { min_order_amount: patch.min_order_amount, order_blocked: patch.order_blocked, is_active: patch.is_active, payment_mode: patch.payment_mode, credit_limit: patch.credit_limit, price_grade_id: patch.price_grade_id },
   });
   revalidatePath(`/admin/stores/${id}`);
 }
@@ -101,9 +104,10 @@ export default async function StoreDetailPage({ params, searchParams }: { params
   await requireRole(ADMIN_ROLES);
   const admin = createAdminClient();
 
-  const [{ data: store }, { data: warehouses }] = await Promise.all([
+  const [{ data: store }, { data: warehouses }, { data: grades }] = await Promise.all([
     admin.from("stores").select("*, brands(name)").eq("id", id).single(),
     admin.from("warehouses").select("id, name").eq("is_active", true),
+    admin.from("price_grades").select("id, name").order("sort_order").order("name"),
   ]);
   if (!store) notFound();
 
@@ -164,6 +168,18 @@ export default async function StoreDetailPage({ params, searchParams }: { params
             <div><Label>배송비(원)</Label><Input name="delivery_fee" type="number" min={0} defaultValue={Number(store.delivery_fee)} /></div>
             <div><Label>무료배송 기준(원)</Label><Input name="free_delivery_threshold" type="number" min={0} defaultValue={store.free_delivery_threshold != null ? Number(store.free_delivery_threshold) : undefined} /></div>
             <div><Label>결제조건</Label><Input name="payment_terms" defaultValue={store.payment_terms ?? ""} placeholder="예: 월말 정산" /></div>
+            <div><Label>결제 방식</Label>
+              <Select name="payment_mode" defaultValue={store.payment_mode ?? "POSTPAID"}>
+                <option value="POSTPAID">후입금(외상)</option><option value="PREPAID">선입금(잔액 안에서 주문)</option>
+              </Select>
+            </div>
+            <div><Label>외상 한도(원, 비우면 무제한)</Label><Input name="credit_limit" type="number" min={0} defaultValue={store.credit_limit != null ? Number(store.credit_limit) : undefined} /></div>
+            <div><Label>단가 등급</Label>
+              <Select name="price_grade_id" defaultValue={store.price_grade_id ?? ""}>
+                <option value="">등급 없음(기본 공급가)</option>
+                {(grades ?? []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </Select>
+            </div>
             <div className="col-span-2 md:col-span-4"><Label>관리자 메모</Label><Input name="admin_memo" defaultValue={store.admin_memo ?? ""} /></div>
           </div>
 

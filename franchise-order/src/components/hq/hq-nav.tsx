@@ -11,12 +11,16 @@ const TABS = [
   { href: "/hq/orders", label: "거래내역" },
 ];
 
-export function HqHeader({ brandName, userName }: { brandName: string; userName: string }) {
+export function HqHeader({ brandName, userName, logoUrl }: { brandName: string; userName: string; logoUrl?: string | null }) {
   const pathname = usePathname();
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-surface/85 backdrop-blur-md print:hidden">
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 lg:px-8">
         <Logo sub={`${brandName} 본사`} />
+        {logoUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={logoUrl} alt={`${brandName} 로고`} className="h-9 w-9 rounded-lg border border-border bg-surface object-contain p-0.5" />
+        )}
         <nav className="ml-4 flex gap-1">
           {TABS.map((t) => {
             const active = t.href === "/hq" ? pathname === "/hq" : pathname.startsWith(t.href);

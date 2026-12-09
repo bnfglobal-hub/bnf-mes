@@ -2,7 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveUnitPrice, calcAvailableStock, displayStock, type StockDisplayMode, type TaxType } from "@/lib/domain/pricing";
 import { formatYmd } from "@/lib/domain/delivery-date";
-import { nowKst } from "@/lib/domain/order-service";
+import { nowKst, loadGradePrices } from "@/lib/domain/order-service";
 
 export interface CatalogItem {
   productId: string;
@@ -25,6 +25,15 @@ export interface CatalogItem {
   isRecommended: boolean;
   stockLabel: string | null;
   sortOrder: number;
+  isMarketPrice: boolean;
+  allowBoxOrder: boolean;
+  isSet: boolean;
+}
+
+async function storeGradeId(storeId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  const { data } = await admin.from("stores").select("price_grade_id").eq("id", storeId).maybeSingle();
+  return data?.price_grade_id ?? null;
 }
 
 /** 가맹점 카탈로그 — 매핑된 상품만, 가맹점 단가/재고정책 적용 (서버 전용) */
@@ -45,6 +54,7 @@ export async function getStoreCatalog(storeId: string): Promise<CatalogItem[]> {
   ]);
 
   const defaultMode = ((setting?.value as string) ?? "LEVEL") as StockDisplayMode;
+  const gradeMap = await loadGradePrices(await storeGradeId(storeId));
   const priceMap = new Map<string, number>();
   for (const p of prices ?? []) if (!priceMap.has(p.product_id)) priceMap.set(p.product_id, Number(p.price));
 
@@ -85,6 +95,7 @@ export async function getStoreCatalog(storeId: string): Promise<CatalogItem[]> {
         customPrice: sp.custom_price != null ? Number(sp.custom_price) : null,
         discountRate: sp.discount_rate != null ? Number(sp.discount_rate) : null,
         periodPrice: priceMap.get(p.id) ?? null,
+        gradePrice: gradeMap.get(p.id) ?? null,
       }),
       orderUnit: p.order_unit,
       minQty: sp.min_order_qty ?? p.min_order_qty,
@@ -97,6 +108,9 @@ export async function getStoreCatalog(storeId: string): Promise<CatalogItem[]> {
       isRecommended: p.is_recommended,
       stockLabel: soldout ? "품절" : st ? displayStock(available, mode) : null,
       sortOrder: sp.sort_order || p.sort_order,
+      isMarketPrice: !!p.is_market_price,
+      allowBoxOrder: !!p.allow_box_order && (p.box_qty ?? 0) > 1,
+      isSet: !!p.is_set,
     });
   }
   return items.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "ko"));
@@ -118,6 +132,7 @@ export async function getGeneralCatalog(storeId: string): Promise<CatalogItem[]>
   if (!products?.length) return [];
   const mapped = new Set((sps ?? []).map((sp) => sp.product_id));
   const defaultMode = ((setting?.value as string) ?? "LEVEL") as StockDisplayMode;
+  const gradeMap = await loadGradePrices(await storeGradeId(storeId));
 
   const ids = products.map((p) => p.id);
   const [{ data: stocks }, { data: reservations }] = await Promise.all([
@@ -147,7 +162,7 @@ export async function getGeneralCatalog(storeId: string): Promise<CatalogItem[]>
         taxType: p.tax_type as TaxType,
         categoryId: p.product_categories?.id ?? null,
         categoryName: p.product_categories?.name ?? null,
-        unitPrice: Number(p.base_price),
+        unitPrice: gradeMap.get(p.id) ?? Number(p.base_price),
         orderUnit: p.order_unit,
         minQty: p.min_order_qty,
         maxQty: p.max_order_qty,
@@ -159,6 +174,9 @@ export async function getGeneralCatalog(storeId: string): Promise<CatalogItem[]>
         isRecommended: p.is_recommended,
         stockLabel: p.is_soldout ? "품절" : st ? displayStock(available, mode) : null,
         sortOrder: p.sort_order,
+        isMarketPrice: !!p.is_market_price,
+        allowBoxOrder: !!p.allow_box_order && (p.box_qty ?? 0) > 1,
+        isSet: !!p.is_set,
       } satisfies CatalogItem;
     });
 }

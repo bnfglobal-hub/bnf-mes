@@ -1,10 +1,12 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { calcLine, calcOrderTotals, checkMinOrderAmount, resolveUnitPrice, validateQty, type TaxType, type MinAmountBasis } from "./pricing";
-import { calcShipDate, canOrderToday, formatYmd, type DeliveryRule } from "./delivery-date";
+import { calcShipDate, canOrderToday, isBeforeCutoff, formatYmd, type DeliveryRule } from "./delivery-date";
 import { notifyAdmins, notifyStore } from "@/lib/notify";
 import { queueOrderPush } from "@/lib/ecount/service";
 import { auditLog } from "@/lib/audit";
+import { loadCreditStatus } from "./credit-data";
+import { checkCredit } from "./credit";
 
 export interface PlaceOrderInput {
   storeId: string;
@@ -98,6 +100,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
     .order("valid_from", { ascending: false });
   const priceMap = new Map<string, number>();
   for (const p of prices ?? []) if (!priceMap.has(p.product_id)) priceMap.set(p.product_id, Number(p.price));
+  const gradeMap = await loadGradePrices(store.price_grade_id, productIds);
 
   // 공산품(전 거래처 공용)은 가맹점 매핑 없이 주문 가능
   const unmappedIds = input.items.filter((i) => !spMap.has(i.productId)).map((i) => i.productId);
@@ -107,7 +110,10 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
     for (const g of generals ?? []) generalMap.set(g.id, g);
   }
 
-  const lines: { productId: string; qty: number; unitPrice: number; taxType: TaxType; snapshot: object; supply: number; vat: number }[] = [];
+  const lines: {
+    productId: string; qty: number; unitPrice: number; taxType: TaxType; snapshot: object; supply: number; vat: number;
+    pricePending: boolean; costPrice: number | null; supplierId: string | null;
+  }[] = [];
   for (const item of input.items) {
     const sp = spMap.get(item.productId);
     const general = generalMap.get(item.productId);
@@ -131,14 +137,20 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
       customPrice: sp?.custom_price != null ? Number(sp.custom_price) : null,
       discountRate: sp?.discount_rate != null ? Number(sp.discount_rate) : null,
       periodPrice: priceMap.get(item.productId) ?? null,
+      gradePrice: gradeMap.get(item.productId) ?? null,
     });
     const amounts = calcLine({ qty: item.qty, unitPrice, taxType: p.tax_type as TaxType });
     lines.push({
       productId: item.productId, qty: item.qty, unitPrice, taxType: p.tax_type as TaxType,
       supply: amounts.supplyAmount, vat: amounts.vatAmount,
+      pricePending: !!p.is_market_price,
+      costPrice: p.cost_price != null ? Number(p.cost_price) : null,
+      supplierId: p.supplier_id ?? null,
       snapshot: {
         name: p.name, spec: p.spec, ecount_item_code: p.ecount_item_code,
         storage_type: p.storage_type, order_unit: p.order_unit, tax_type: p.tax_type,
+        box_qty: p.box_qty, is_market_price: !!p.is_market_price, is_set: !!p.is_set,
+        requires_trace_no: !!p.requires_trace_no,
       },
     });
   }
@@ -155,6 +167,12 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   const minCheck = checkMinOrderAmount(totals, Number(store.min_order_amount), store.min_amount_basis as MinAmountBasis);
   if (!minCheck.ok && !input.allowBelowMinimum) {
     return { ok: false, error: `최소 주문금액 ${Number(store.min_order_amount).toLocaleString()}원까지 ${minCheck.shortage.toLocaleString()}원 남았습니다.` };
+  }
+
+  // 5-1) 선입금 잔액 / 외상 한도
+  if (!input.allowBelowMinimum) {
+    const credit = checkCredit(await loadCreditStatus(input.storeId), totals.totalAmount);
+    if (!credit.ok) return { ok: false, error: credit.message };
   }
 
   // 6) 배송지 스냅샷
@@ -211,6 +229,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   await admin.from("order_items").insert(lines.map((l) => ({
     order_id: order.id, product_id: l.productId, product_snapshot: l.snapshot,
     qty: l.qty, unit_price: l.unitPrice, supply_amount: l.supply, vat_amount: l.vat,
+    price_pending: l.pricePending, cost_price: l.costPrice, supplier_id: l.supplierId,
   })));
 
   // 9) 재고 예약
@@ -230,6 +249,89 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   await auditLog({ actorId: input.profileId, action: "ORDER_CREATE", entity: "orders", entityId: order.id, after: { orderNo, total: totals.totalAmount } });
 
   return { ok: true, orderId: order.id, orderNo: order.order_no, plannedShipDate };
+}
+
+/** 가맹점 단가 등급의 품목별 단가 */
+export async function loadGradePrices(gradeId: string | null | undefined, productIds?: string[]): Promise<Map<string, number>> {
+  const map = new Map<string, number>();
+  if (!gradeId) return map;
+  const admin = createAdminClient();
+  let q = admin.from("price_grade_items").select("product_id, price").eq("grade_id", gradeId);
+  if (productIds) q = q.in("product_id", productIds.length ? productIds : ["00000000-0000-0000-0000-000000000000"]);
+  const { data } = await q;
+  for (const r of data ?? []) map.set(r.product_id, Number(r.price));
+  return map;
+}
+
+export interface OrderItemChange {
+  orderItemId: string;
+  qty?: number;        // 0 = 삭제
+  unitPrice?: number;  // 시가 품목 단가 확정
+  traceNo?: string | null;
+}
+
+/** 주문 품목 수정 후 합계·배송비·재고예약을 다시 계산한다 (권한 검사는 호출부에서). */
+export async function applyOrderItemChanges(orderId: string, changes: OrderItemChange[]): Promise<{
+  ok: boolean; error?: string; before: Record<string, unknown>; after: Record<string, unknown>; storeId?: string; orderNo?: string; status?: string;
+}> {
+  const admin = createAdminClient();
+  const { data: order } = await admin.from("orders")
+    .select("*, order_items(*), stores(delivery_fee, free_delivery_threshold, min_amount_basis)").eq("id", orderId).single();
+  if (!order) return { ok: false, error: "주문을 찾을 수 없습니다.", before: {}, after: {} };
+
+  const before: Record<string, unknown> = {};
+  const after: Record<string, unknown> = {};
+  for (const ch of changes) {
+    const item = (order.order_items as Array<Record<string, unknown>>).find((i) => i.id === ch.orderItemId);
+    if (!item) continue;
+    const snap = item.product_snapshot as { name: string; tax_type?: string };
+    const qty = ch.qty ?? Number(item.qty);
+    const unitPrice = ch.unitPrice ?? Number(item.unit_price);
+    before[snap.name] = { qty: item.qty, unitPrice: item.unit_price, traceNo: item.trace_no };
+    after[snap.name] = { qty, unitPrice, traceNo: ch.traceNo !== undefined ? ch.traceNo : item.trace_no };
+    if (qty === 0) {
+      await admin.from("order_items").delete().eq("id", ch.orderItemId);
+      continue;
+    }
+    const amounts = calcLine({ qty, unitPrice, taxType: (snap.tax_type ?? "TAXABLE") as TaxType });
+    const patch: Record<string, unknown> = { qty, unit_price: unitPrice, supply_amount: amounts.supplyAmount, vat_amount: amounts.vatAmount };
+    if (ch.unitPrice !== undefined) patch.price_pending = false;
+    if (ch.traceNo !== undefined) patch.trace_no = ch.traceNo || null;
+    await admin.from("order_items").update(patch).eq("id", ch.orderItemId);
+  }
+
+  const { data: items } = await admin.from("order_items").select("supply_amount, vat_amount, product_id, qty").eq("order_id", orderId);
+  const supply = (items ?? []).reduce((s, i) => s + Number(i.supply_amount), 0);
+  const vat = (items ?? []).reduce((s, i) => s + Number(i.vat_amount), 0);
+  const st = order.stores as { delivery_fee: number; free_delivery_threshold: number | null; min_amount_basis: string } | null;
+  const basisAmount = st?.min_amount_basis === "WITH_VAT" ? supply + vat : supply;
+  let deliveryFee = Number(order.delivery_fee);
+  if (st?.free_delivery_threshold != null) deliveryFee = basisAmount >= Number(st.free_delivery_threshold) ? 0 : Number(st.delivery_fee);
+  await admin.from("orders").update({ supply_amount: supply, vat_amount: vat, delivery_fee: deliveryFee, total_amount: supply + vat + deliveryFee }).eq("id", orderId);
+
+  const qtyChanged = changes.some((c) => c.qty !== undefined);
+  if (qtyChanged) {
+    await admin.from("inventory_reservations").update({ released: true }).eq("order_id", orderId);
+    if ((items ?? []).length > 0) {
+      await admin.from("inventory_reservations").insert((items ?? []).map((i) => ({
+        order_id: orderId, product_id: i.product_id, warehouse_id: order.warehouse_id, qty: i.qty,
+      })));
+    }
+  }
+  return { ok: true, before, after, storeId: order.store_id, orderNo: order.order_no, status: order.status };
+}
+
+/** 이 주문을 지금 가맹점이 직접 고칠 수 있는지 */
+export async function canStoreEditOrder(order: { status: string }, store: { order_cutoff?: string | null }): Promise<{ ok: boolean; reason?: string }> {
+  if (order.status !== "PENDING") return { ok: false, reason: "본사가 확인한 주문은 직접 수정할 수 없습니다. 취소 요청이나 본사 문의를 이용해 주세요." };
+  const rule = await loadDeliveryRule();
+  const holidays = await loadHolidays();
+  const now = nowKst();
+  const today = canOrderToday(now, rule, holidays);
+  if (!today.ok) return { ok: false, reason: today.reason };
+  const cutoff = store.order_cutoff?.slice(0, 5) ?? rule.weekdayCutoff;
+  if (!isBeforeCutoff(now, cutoff)) return { ok: false, reason: `주문 마감(${cutoff})이 지나 수정할 수 없습니다.` };
+  return { ok: true };
 }
 
 // ---------------- 상태 전이 ----------------
