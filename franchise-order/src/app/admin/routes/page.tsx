@@ -4,6 +4,7 @@ import { loadRoutes } from "@/lib/domain/routes-data";
 import { formatNumber, formatDate } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PrintButton } from "@/components/admin/picking-controls";
+import { EmptyIllustration } from "@/components/ui/empty-illustration";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,7 @@ export default async function RoutesPage({ searchParams }: { searchParams: Promi
       </div>
       <p className="mt-1 text-xs text-muted print:hidden">출고예정일 {date} · 확정 이후 주문 · 권역은 가맹점관리의 &lsquo;배송권역&rsquo; 값 기준</p>
 
-      {routes.length === 0 && <p className="mt-8 text-center text-sm text-gray-400">해당 날짜에 배송할 주문이 없습니다.</p>}
+      {routes.length === 0 && <div className="mt-8 flex flex-col items-center text-center text-sm text-gray-400"><EmptyIllustration kind="delivery" /><p className="mt-3">해당 날짜에 배송할 주문이 없습니다.</p></div>}
       {routes.map((r) => (
         <Card key={r.zone} className="mt-4 break-after-page print:mt-0 print:border-0">
           <CardHeader>

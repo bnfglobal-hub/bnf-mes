@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { ClipboardList } from "lucide-react";
 import { requireFranchise } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatDateTime, formatNumber } from "@/lib/utils";
 import { ORDER_STATUS_LABEL, ORDER_STATUS_COLOR } from "@/lib/constants";
 import { Badge } from "@/components/ui/badge";
+import { EmptyIllustration } from "@/components/ui/empty-illustration";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +24,7 @@ export default async function OrdersPage() {
       <h1 className="text-lg font-bold">주문내역</h1>
       {(orders ?? []).length === 0 ? (
         <div className="flex flex-col items-center py-24 text-gray-400">
-          <ClipboardList size={48} strokeWidth={1.2} />
+          <EmptyIllustration kind="orders" />
           <p className="mt-3 text-sm">주문 내역이 없습니다.</p>
         </div>
       ) : (

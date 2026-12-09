@@ -5,6 +5,7 @@ import { STORAGE_LABEL, STORAGE_COLOR, ORDER_STATUS_LABEL, ORDER_STATUS_COLOR } 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PickingControls, PickedQtyInput, PrintButton } from "@/components/admin/picking-controls";
+import { EmptyIllustration } from "@/components/ui/empty-illustration";
 
 export const dynamic = "force-dynamic";
 
@@ -98,9 +99,10 @@ export default async function PickingPage({ searchParams }: { searchParams: Prom
       )}
 
       {orders.length === 0 ? (
-        <p className="mt-10 rounded-2xl border border-border bg-surface py-16 text-center text-gray-400">
-          {date} 출고 예정인 확정 주문이 없습니다.
-        </p>
+        <div className="mt-10 flex flex-col items-center rounded-2xl border border-border bg-surface py-12 text-center text-gray-400">
+          <EmptyIllustration kind="delivery" />
+          <p className="mt-3">{date} 출고 예정인 확정 주문이 없습니다.</p>
+        </div>
       ) : (
         <>
           {/* 품목별 합산 피킹리스트 */}

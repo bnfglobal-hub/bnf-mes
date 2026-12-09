@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { ChevronLeft, Megaphone } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { requireFranchise } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+import { EmptyIllustration } from "@/components/ui/empty-illustration";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,7 @@ export default async function NoticesPage() {
       </div>
       {(notices ?? []).length === 0 ? (
         <div className="flex flex-col items-center py-24 text-gray-400">
-          <Megaphone size={44} strokeWidth={1.2} />
+          <EmptyIllustration kind="notice" />
           <p className="mt-3 text-sm">공지사항이 없습니다.</p>
         </div>
       ) : (

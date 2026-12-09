@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { ChevronLeft, BellOff } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { requireFranchise } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatDateTime } from "@/lib/utils";
 import { MarkReadOnView } from "@/components/franchise/mark-read";
+import { EmptyIllustration } from "@/components/ui/empty-illustration";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export default async function NotificationsPage() {
       <MarkReadOnView ids={(notifications ?? []).filter((n) => !n.is_read).map((n) => n.id)} />
       {(notifications ?? []).length === 0 ? (
         <div className="flex flex-col items-center py-24 text-gray-400">
-          <BellOff size={44} strokeWidth={1.2} />
+          <EmptyIllustration kind="notice" />
           <p className="mt-3 text-sm">알림이 없습니다.</p>
         </div>
       ) : (

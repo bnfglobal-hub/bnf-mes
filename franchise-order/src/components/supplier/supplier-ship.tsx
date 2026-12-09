@@ -7,6 +7,7 @@ import { confirmSupplierShipAction } from "@/app/supplier/actions";
 import { Button } from "@/components/ui/button";
 import { formatNumber } from "@/lib/utils";
 import type { SupplierLine } from "@/lib/supplier-data";
+import { EmptyIllustration } from "@/components/ui/empty-illustration";
 
 /** 출고일별 라인 목록 + 선택 출고 확정 */
 export function SupplierShipTable({ lines }: { lines: SupplierLine[] }) {
@@ -77,7 +78,7 @@ export function SupplierShipTable({ lines }: { lines: SupplierLine[] }) {
           </table>
         </section>
       ))}
-      {lines.length === 0 && <p className="rounded-2xl border border-border bg-surface py-16 text-center text-sm text-muted">이 기간에 출고할 주문이 없어요.</p>}
+      {lines.length === 0 && <div className="flex flex-col items-center rounded-2xl border border-border bg-surface py-12 text-center text-sm text-muted"><EmptyIllustration kind="delivery" /><p className="mt-3">이 기간에 출고할 주문이 없어요.</p></div>}
     </div>
   );
 }

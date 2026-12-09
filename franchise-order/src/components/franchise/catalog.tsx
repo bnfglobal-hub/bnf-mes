@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { setCartItemAction } from "@/app/app/actions";
 import type { CatalogItem } from "@/lib/franchise-data";
+import { EmptyIllustration } from "@/components/ui/empty-illustration";
 
 const FAV_KEY = "bnf-favorites";
 
@@ -155,7 +156,7 @@ export function Catalog({
       {/* 목록 */}
       {filtered.length === 0 ? (
         <div className="flex flex-col items-center py-20 text-gray-400">
-          <PackageOpen size={44} strokeWidth={1.2} />
+          <EmptyIllustration kind="search" />
           <p className="mt-3 text-sm">조건에 맞는 상품이 없습니다.</p>
         </div>
       ) : (

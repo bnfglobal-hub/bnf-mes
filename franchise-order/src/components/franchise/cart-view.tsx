@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Minus, Plus, Trash2, ShoppingCart, CheckCircle2 } from "lucide-react";
+import { Minus, Plus, Trash2, CheckCircle2 } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
 import { STORAGE_LABEL, STORAGE_COLOR } from "@/lib/constants";
 import { calcOrderTotals, checkMinOrderAmount } from "@/lib/domain/pricing";
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { setCartItemAction, clearCartAction, placeOrderAction } from "@/app/app/actions";
 import type { CatalogItem } from "@/lib/franchise-data";
+import { EmptyIllustration } from "@/components/ui/empty-illustration";
 
 interface StoreCfg {
   minOrderAmount: number;
@@ -107,7 +108,7 @@ export function CartView({
   if (entries.length === 0) {
     return (
       <div className="flex flex-col items-center py-24 text-gray-400">
-        <ShoppingCart size={48} strokeWidth={1.2} />
+        <EmptyIllustration kind="cart" />
         <p className="mt-3 text-sm">장바구니가 비어 있습니다.</p>
         <Link href="/app/products" className="mt-4 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white">
           상품 보러가기
