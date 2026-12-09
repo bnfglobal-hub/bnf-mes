@@ -25532,7 +25532,7 @@ function PageProdCost({user}){
         onCopy:e=>{if(edit)return;e.preventDefault();const t=doCopy(false);e.clipboardData.setData('text/plain',t);},
         onCut:e=>{if(edit)return;e.preventDefault();const t=doCopy(true);e.clipboardData.setData('text/plain',t);},
         onPaste:e=>{if(edit)return;e.preventDefault();doPaste(e.clipboardData.getData('text/plain'));},
-        style:{position:'absolute',zIndex:edit?6:1,opacity:edit?1:0,resize:'none',overflow:'hidden',boxSizing:'border-box',margin:0,
+        style:{position:'absolute',zIndex:edit?6:1,opacity:edit?1:0,pointerEvents:edit?'auto':'none',resize:'none',overflow:'hidden',boxSizing:'border-box',margin:0,
           border:edit?'2px solid '+XG:'none',outline:'none',padding:edit?'0 2px':'0',background:'#fff',color:'#111',caretColor:edit?'#111':'transparent',
           font:'13px "맑은 고딕","Malgun Gothic",sans-serif',lineHeight:'18px',whiteSpace:'pre',boxShadow:edit?'0 2px 6px rgba(0,0,0,.15)':'none'}}))):null;
 
