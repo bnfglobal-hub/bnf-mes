@@ -8603,7 +8603,7 @@ function PageApproval({user}){
     /* 세션(JWT) 만료로 401이 나면: 만료된 Auth 세션만 이 기기에서 정리하고 1회 재시도
        (여러 기기 동시 접속 시 토큰 교체 충돌로 발생 — 익명 키로도 조회 가능하므로 복구됨) */
     if(res.error&&(res.status===401||String(res.error.code||'')==='PGRST301'||/jwt|token|expired/i.test(res.error.message||''))){
-      try{await sbClient.auth.signOut({scope:'local'});}catch(e){}
+      try{await sbClient.auth.refreshSession();}catch(e){} /* 예전엔 여기서 로그아웃해 접속이 튕겼음 */
       res=await fetchDocs();
     }
     const{data,error}=res;
@@ -11990,6 +11990,7 @@ function PageAdmin({user}){
     if((pwChanged||!editU)&&!(/[A-Za-z]/.test(newPw)&&/[0-9]/.test(newPw)))return alert('비밀번호는 영문과 숫자를 섞어 주세요 (보안 규격)');
     if((emps||[]).some(e=>(!editU||e.id!==editU.id)&&String(e.email||'').trim().toLowerCase()===String(uf.email).trim().toLowerCase()))
       return alert('이미 같은 이메일의 직원이 있습니다: '+uf.email);
+    if(pwChanged&&!confirm('"'+uf.name+'" 비밀번호를 바꿉니다.\n바꾸면 이 직원은 PC·휴대폰 모든 기기에서 로그아웃되어 새 비밀번호로 다시 로그인해야 합니다.\n\n바꾸지 않으려면 [취소] 후 비밀번호 칸을 비우고 저장하세요.'))return;
     const row=Object.assign({},uf);delete row.password;
     let err=null,empId=editU&&editU.id;
     if(editU){const r=await db('emp').update(row).eq('id',editU.id);err=r.error;}
@@ -12199,7 +12200,22 @@ function PageAdmin({user}){
 /* ═══ SUPABASE 클라이언트 ═══════════════════════ */
 const SB_URL='https://fchxlplnacyycuddvdmu.supabase.co';
 const SB_KEY='sb_publishable_RhyFH9PbjOBhrVy4aFlNRA_RiiZ7Zli';
-const sbClient=supabase.createClient(SB_URL,SB_KEY);
+/* 로그인 유지(2026-12-09): PC가 잠들었다 깨는 등으로 토큰이 만료된 채 요청이 나가 401이 나면
+   로그아웃하지 않고 세션을 새로 받아 한 번 더 보낸다 (갱신은 동시에 한 번만) */
+let bnfRefreshing=null;
+const bnfRefreshOnce=()=>{if(!bnfRefreshing)bnfRefreshing=sbClient.auth.refreshSession().catch(()=>null).finally(()=>{setTimeout(()=>{bnfRefreshing=null;},3000);});return bnfRefreshing;};
+const bnfFetch=async(input,init)=>{
+  const res=await fetch(input,init);
+  try{
+    const url=String(typeof input==='string'?input:(input&&input.url)||'');
+    if(res.status!==401||url.indexOf('/auth/v1/')>=0)return res;
+    const r=await bnfRefreshOnce();const tok=r&&r.data&&r.data.session&&r.data.session.access_token;
+    if(!tok)return res;
+    const h=new Headers((init&&init.headers)||(input&&input.headers)||{});h.set('Authorization','Bearer '+tok);
+    return fetch(input,Object.assign({},init||{},{headers:h}));
+  }catch(e){return res;}
+};
+const sbClient=supabase.createClient(SB_URL,SB_KEY,{global:{fetch:bnfFetch},auth:{persistSession:true,autoRefreshToken:true}});
 const db=t=>sbClient.from(t);
 /* ═══ 보안(2026-12-08): 서버 인증 전용 로그인 ═══════════════
    - 로그인 전(anon)에는 업무 데이터에 접근할 수 없다(DB RLS).
@@ -12226,7 +12242,7 @@ async function bnfLoadEmp(user,email){
   let q=db('emp').select(EMP_COLS+',depts(name)');
   q=md.emp_id?q.eq('id',md.emp_id):q.ilike('email',email||(user&&user.email)||'');
   const{data,error}=await q.maybeSingle();
-  return error?null:data;
+  return error?undefined:data; /* undefined=조회 오류(네트워크 등), null=정말 없음 */
 }
 async function bnfAuthLogin(key,pw){
   const fail=m=>{const e=new Error(m);e.userMsg=m;return e;};
@@ -12260,8 +12276,8 @@ async function bnfAuthLogin(key,pw){
   }
   bnfAeSet(key,email);
   const data=await bnfLoadEmp(r.data.user,email);
-  if(!data){try{await sbClient.auth.signOut();}catch(e){}throw fail('직원 정보를 찾지 못했습니다. 관리자에게 문의해 주세요.');}
-  if(data.status==='inactive'){try{await sbClient.auth.signOut();}catch(e){}throw fail('비활성화된 계정입니다');}
+  if(!data){try{await sbClient.auth.signOut({scope:'local'});}catch(e){}throw fail('직원 정보를 찾지 못했습니다. 관리자에게 문의해 주세요.');}
+  if(data.status==='inactive'){try{await sbClient.auth.signOut({scope:'local'});}catch(e){}throw fail('비활성화된 계정입니다');}
   return data;
 }
 
@@ -30492,7 +30508,8 @@ function App(){
         if(saved){const su=bnfSafeUser(saved);localStorage.setItem('bnf_user',JSON.stringify(su));setUser(su);}
         else{
           /* 세션은 살아 있는데 화면용 직원 정보만 없는 경우: 다시 로그인시키지 않고 서버에서 불러온다 */
-          const emp=await bnfLoadEmp(sess&&sess.user).catch(()=>null);
+          let emp;for(let t=0;t<3&&emp===undefined;t++){if(t)await new Promise(r=>setTimeout(r,1500));emp=await bnfLoadEmp(sess&&sess.user).catch(()=>undefined);}
+          if(emp===undefined){setLoading(false);return;} /* 일시 오류: 세션은 지우지 않음(새로고침하면 그대로 로그인) */
           if(emp&&emp.status!=='inactive'){const su=bnfSafeUser(emp);localStorage.setItem('bnf_user',JSON.stringify(su));setUser(su);}
           else{try{await sbClient.auth.signOut({scope:'local'});}catch(e){}setLoading(false);return;}
         }
@@ -30803,7 +30820,7 @@ function App(){
 
   /* 페이지 렌더 - 관리자가 정한 숨김 범위를 실제 접근까지 강제 (전역 isPageBlockedFor) */
   const isPageBlocked=(pid)=>isPageBlockedFor(user,pid);
-  const doLogout=()=>{try{sbClient.auth.signOut();}catch(e){}localStorage.removeItem('bnf_user');setUser(null);};
+  const doLogout=()=>{try{sbClient.auth.signOut({scope:'local'});}catch(e){} /* 이 기기만 로그아웃(휴대폰에서 로그아웃해도 PC 유지) */localStorage.removeItem('bnf_user');setUser(null);};
   const renderPage=()=>{
     const p={user,mats,cats,isAdmin,rk};
     /* ── 권한 차단: 관리자 전용 + 관리자가 끈 메뉴를 일반직원이 열려 하면 즉시 잠금 ── */
