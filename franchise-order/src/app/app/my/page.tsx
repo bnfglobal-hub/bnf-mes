@@ -33,12 +33,12 @@ export default async function MyPage() {
           </div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-gray-700">
-          <div className="rounded-lg bg-white/70 px-3 py-2">최소주문 {formatNumber(Number(store?.min_order_amount ?? 0))}원</div>
-          <div className="rounded-lg bg-white/70 px-3 py-2">배송비 {Number(store?.delivery_fee ?? 0) === 0 ? "무료" : formatNumber(Number(store?.delivery_fee)) + "원"}</div>
+          <div className="rounded-lg bg-surface/70 px-3 py-2">최소주문 {formatNumber(Number(store?.min_order_amount ?? 0))}원</div>
+          <div className="rounded-lg bg-surface/70 px-3 py-2">배송비 {Number(store?.delivery_fee ?? 0) === 0 ? "무료" : formatNumber(Number(store?.delivery_fee)) + "원"}</div>
         </div>
       </section>
 
-      <nav className="mt-4 divide-y divide-gray-50 rounded-2xl border border-border bg-white">
+      <nav className="mt-4 divide-y divide-gray-50 rounded-2xl border border-border bg-surface">
         {MENU.map((m) => {
           const Icon = m.icon;
           return (
@@ -57,7 +57,7 @@ export default async function MyPage() {
             로그아웃
           </button>
         </form>
-        <p className="mt-4 text-center text-[11px] text-gray-300">비엔에프글로벌 발주 시스템 · ㈜비엔에프글로벌</p>
+        <p className="mt-4 text-center text-[11px] text-gray-300">BNF ORDER · ㈜비엔에프글로벌</p>
       </div>
     </main>
   );

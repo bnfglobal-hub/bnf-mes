@@ -25,16 +25,16 @@ export function DeliveryRuleForm({ initial }: { initial: RuleState }) {
         <div><Label>최소 리드타임 (일)</Label><Input type="number" min={0} max={14} value={rule.minLeadDays} onChange={(e) => setRule({ ...rule, minLeadDays: parseInt(e.target.value || "1", 10) })} /></div>
       </div>
       <div className="flex flex-wrap gap-4 text-sm">
-        <label className="flex items-center gap-1.5"><input type="checkbox" checked={rule.allowSaturdayOrder} onChange={(e) => setRule({ ...rule, allowSaturdayOrder: e.target.checked })} className="h-4 w-4 accent-orange-500" /> 토요일 주문 허용</label>
-        <label className="flex items-center gap-1.5"><input type="checkbox" checked={rule.allowHolidayOrder} onChange={(e) => setRule({ ...rule, allowHolidayOrder: e.target.checked })} className="h-4 w-4 accent-orange-500" /> 공휴일 주문 허용</label>
-        <label className="flex items-center gap-1.5"><input type="checkbox" checked={rule.allowSameDay} onChange={(e) => setRule({ ...rule, allowSameDay: e.target.checked })} className="h-4 w-4 accent-orange-500" /> 당일 출고 허용</label>
+        <label className="flex items-center gap-1.5"><input type="checkbox" checked={rule.allowSaturdayOrder} onChange={(e) => setRule({ ...rule, allowSaturdayOrder: e.target.checked })} className="h-4 w-4 accent-indigo-500" /> 토요일 주문 허용</label>
+        <label className="flex items-center gap-1.5"><input type="checkbox" checked={rule.allowHolidayOrder} onChange={(e) => setRule({ ...rule, allowHolidayOrder: e.target.checked })} className="h-4 w-4 accent-indigo-500" /> 공휴일 주문 허용</label>
+        <label className="flex items-center gap-1.5"><input type="checkbox" checked={rule.allowSameDay} onChange={(e) => setRule({ ...rule, allowSameDay: e.target.checked })} className="h-4 w-4 accent-indigo-500" /> 당일 출고 허용</label>
       </div>
       <div>
         <Label>출고 가능 요일</Label>
         <div className="flex gap-3 text-sm">
           {DOW_LABEL.map((d, i) => (
             <label key={i} className="flex items-center gap-1">
-              <input type="checkbox" checked={rule.shipDays.includes(i)} className="h-4 w-4 accent-orange-500"
+              <input type="checkbox" checked={rule.shipDays.includes(i)} className="h-4 w-4 accent-indigo-500"
                 onChange={(e) => setRule({ ...rule, shipDays: e.target.checked ? [...rule.shipDays, i].sort() : rule.shipDays.filter((x) => x !== i) })} />
               {d}
             </label>
@@ -112,7 +112,7 @@ export function StockDisplayForm({ current }: { current: string }) {
             setMode(m.key);
             startTransition(async () => { await setStockDisplayAction(m.key); router.refresh(); });
           }}
-          className={`rounded-full px-4 py-2 text-sm font-semibold ${mode === m.key ? "bg-primary text-white" : "border border-border bg-white text-gray-600"}`}
+          className={`rounded-full px-4 py-2 text-sm font-semibold ${mode === m.key ? "bg-primary text-white" : "border border-border bg-surface text-gray-600"}`}
         >
           {m.label}
         </button>

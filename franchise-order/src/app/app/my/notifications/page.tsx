@@ -35,7 +35,7 @@ export default async function NotificationsPage() {
             <li key={n.id}>
               <Link
                 href={n.link ?? "#"}
-                className={`block rounded-xl border px-4 py-3 ${n.is_read ? "border-border bg-white" : "border-orange-200 bg-primary-light"}`}
+                className={`block rounded-xl border px-4 py-3 ${n.is_read ? "border-border bg-surface" : "border-indigo-200 bg-primary-light"}`}
               >
                 <p className="text-sm font-semibold">{n.title}</p>
                 {n.body && <p className="mt-0.5 text-xs text-gray-600">{n.body}</p>}

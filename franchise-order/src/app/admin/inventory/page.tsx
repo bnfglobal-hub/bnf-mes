@@ -46,9 +46,9 @@ export default async function InventoryPage() {
         <SyncStocksButton />
       </div>
 
-      <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-white">
+      <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-surface">
         <table className="w-full min-w-[860px] text-sm">
-          <thead><tr className="border-b border-border bg-gray-50/60 text-left text-xs text-muted">
+          <thead><tr className="border-b border-border bg-background text-left text-xs text-muted">
             <th className="px-3 py-2.5">품목코드</th><th className="px-3 py-2.5">품명</th><th className="px-3 py-2.5">보관</th>
             <th className="px-3 py-2.5 text-right">현재고</th><th className="px-3 py-2.5 text-right">예약수량</th>
             <th className="px-3 py-2.5 text-right">안전재고</th><th className="px-3 py-2.5 text-right">판매가능</th>

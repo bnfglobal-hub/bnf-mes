@@ -87,10 +87,11 @@ export const CLAIM_RESOLUTION_LABEL: Record<string, string> = {
 
 export const ROLE_LABEL: Record<string, string> = {
   super_admin: "최고 관리자",
-  hq_admin: "본사 관리자",
+  hq_admin: "물류 관리자",
   warehouse: "창고 담당",
   franchise_owner: "가맹점주",
   franchise_staff: "가맹점 직원",
+  brand_hq: "프랜차이즈 본사(열람)",
 };
 
 export const DOW_LABEL = ["일", "월", "화", "수", "목", "금", "토"];

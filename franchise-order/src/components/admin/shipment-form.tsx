@@ -21,9 +21,9 @@ export function ShipmentForm({ orderId }: { orderId: string }) {
   return (
     <div className="w-full rounded-xl bg-gray-50 p-3">
       <div className="grid grid-cols-3 gap-2">
-        <Input className="h-9 bg-white" placeholder="배송기사" value={driver} onChange={(e) => setDriver(e.target.value)} />
-        <Input className="h-9 bg-white" placeholder="차량번호" value={vehicle} onChange={(e) => setVehicle(e.target.value)} />
-        <Input className="h-9 bg-white" placeholder="운송장번호" value={tracking} onChange={(e) => setTracking(e.target.value)} />
+        <Input className="h-9 bg-surface" placeholder="배송기사" value={driver} onChange={(e) => setDriver(e.target.value)} />
+        <Input className="h-9 bg-surface" placeholder="차량번호" value={vehicle} onChange={(e) => setVehicle(e.target.value)} />
+        <Input className="h-9 bg-surface" placeholder="운송장번호" value={tracking} onChange={(e) => setTracking(e.target.value)} />
       </div>
       {error && <p className="mt-2 text-xs text-danger">{error}</p>}
       <div className="mt-2 flex justify-end gap-2">

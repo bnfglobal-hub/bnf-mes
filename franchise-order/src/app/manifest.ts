@@ -2,13 +2,13 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "비엔에프글로벌 발주 시스템",
-    short_name: "BNF 발주",
-    description: "㈜비엔에프글로벌 가맹점 발주 시스템",
+    name: "BNF ORDER",
+    short_name: "BNF ORDER",
+    description: "BNF ORDER — 가맹점 발주 (㈜비엔에프글로벌)",
     start_url: "/app",
     display: "standalone",
-    background_color: "#ffffff",
-    theme_color: "#f97316",
+    background_color: "#f6f7fb",
+    theme_color: "#4f46e5",
     lang: "ko",
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },

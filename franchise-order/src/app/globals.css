@@ -1,21 +1,57 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #222222;
-  --primary: #f97316;
-  --primary-hover: #ea580c;
-  --primary-light: #fff7ed;
-  --border: #e5e7eb;
-  --muted: #6b7280;
+  /* BNF ORDER 디자인 토큰 — 라이트 */
+  --background: #f6f7fb;
+  --surface: #ffffff;
+  --foreground: #0f172a;
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-light: #eef2ff;
+  --border: #e6e8ef;
+  --muted: #64748b;
   --success: #16a34a;
   --warning: #f59e0b;
   --danger: #dc2626;
+  color-scheme: light;
+
+  /* 모션 토큰 (짧게, ease-out, 화면 진입은 빠르게) */
+  --motion-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --motion-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --motion-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* 다크 모드: 기기 설정을 따름. 회색 단계를 뒤집어 기존 화면 클래스를 그대로 살린다 */
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    --background: #0b0d14;
+    --surface: #131722;
+    --foreground: #e6e8f0;
+    --primary: #818cf8;
+    --primary-hover: #a5b4fc;
+    --primary-light: #1e1b4b;
+    --border: #252a3a;
+    --muted: #94a3b8;
+    --danger: #f87171;
+    color-scheme: dark;
+    --color-gray-50: #171b27;
+    --color-gray-100: #1d2230;
+    --color-gray-200: #2a3042;
+    --color-gray-300: #3a4157;
+    --color-gray-400: #6b7491;
+    --color-gray-500: #8b93ad;
+    --color-gray-600: #aab1c7;
+    --color-gray-700: #c7ccdb;
+    --color-gray-800: #dde1ea;
+    --color-gray-900: #eef0f5;
+  }
+  .bg-primary { color: #0b0d14; }
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-primary-light: var(--primary-light);
@@ -24,6 +60,9 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
+  --ease-out: var(--motion-ease-out);
+  --ease-in-out: var(--motion-ease-in-out);
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 16px -8px rgb(15 23 42 / 0.08);
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
     "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
 }
@@ -37,6 +76,13 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans);
   overscroll-behavior-y: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 금액·수량은 자릿수가 흔들리지 않게 */
+.tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 /* 숫자 입력 스피너 제거 */
@@ -56,12 +102,41 @@ input[type="number"] {
   50% { opacity: 0.5; }
 }
 .skeleton {
-  background: #f3f4f6;
+  background: var(--color-gray-100);
   border-radius: 0.5rem;
-  animation: pulse-bg 1.5s ease-in-out infinite;
+  animation: pulse-bg 1.5s var(--motion-ease-in-out) infinite;
 }
 
 /* iOS 홈 인디케이터 여백 */
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* 드로어·오버레이 */
+@keyframes drawer-in { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+@keyframes drawer-out { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
+.animate-drawer-in { animation: drawer-in 300ms var(--motion-ease-drawer); }
+.animate-drawer-out { animation: drawer-out 200ms var(--motion-ease-drawer) forwards; }
+.animate-fade-in { animation: fade-in 300ms var(--motion-ease-out); }
+.animate-fade-out { animation: fade-out 200ms var(--motion-ease-out) forwards; }
+.animate-pop-in { animation: pop-in 200ms var(--motion-ease-out); }
+
+/* 움직임 줄이기 설정 존중 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* 숫자 정렬 */
+.tabular-nums { font-variant-numeric: tabular-nums; }
+
+/* 인쇄는 항상 흰 종이 기준 */
+@media print {
+  body { background: #fff !important; color: #000 !important; }
 }

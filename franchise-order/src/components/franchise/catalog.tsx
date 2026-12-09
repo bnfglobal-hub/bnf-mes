@@ -107,14 +107,14 @@ export function Catalog({
   return (
     <div>
       {/* 검색 */}
-      <div className="sticky top-0 z-30 border-b border-border bg-white px-4 pb-2 pt-3">
+      <div className="sticky top-0 z-30 border-b border-border bg-surface px-4 pb-2 pt-3">
         <div className="relative">
           <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="상품명·품목코드·초성 검색 (예: ㄴㅁ)"
-            className="h-11 w-full rounded-xl border border-border bg-gray-50 pl-10 pr-3 text-[15px] outline-none focus:border-primary focus:bg-white"
+            className="h-11 w-full rounded-xl border border-border bg-gray-50 pl-10 pr-3 text-[15px] outline-none focus:border-primary focus:bg-surface"
           />
         </div>
         <div className="scrollbar-none -mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1 pb-1">
@@ -135,7 +135,7 @@ export function Catalog({
           <div className="scrollbar-none -mx-1 mt-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
             <button
               onClick={() => setCategory(null)}
-              className={cn("shrink-0 rounded-full px-3 py-1 text-xs font-medium", !category ? "bg-orange-100 text-primary" : "bg-gray-50 text-gray-500")}
+              className={cn("shrink-0 rounded-full px-3 py-1 text-xs font-medium", !category ? "bg-indigo-100 text-primary" : "bg-gray-50 text-gray-500")}
             >
               전체 분류
             </button>
@@ -143,7 +143,7 @@ export function Catalog({
               <button
                 key={id}
                 onClick={() => setCategory(category === id ? null : id)}
-                className={cn("shrink-0 rounded-full px-3 py-1 text-xs font-medium", category === id ? "bg-orange-100 text-primary" : "bg-gray-50 text-gray-500")}
+                className={cn("shrink-0 rounded-full px-3 py-1 text-xs font-medium", category === id ? "bg-indigo-100 text-primary" : "bg-gray-50 text-gray-500")}
               >
                 {name}
               </button>
@@ -178,7 +178,7 @@ export function Catalog({
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1">
                           <Badge className={STORAGE_COLOR[item.storageType]}>{STORAGE_LABEL[item.storageType]}</Badge>
-                          {item.isNew && <Badge className="bg-orange-50 text-primary">NEW</Badge>}
+                          {item.isNew && <Badge className="bg-indigo-50 text-primary">NEW</Badge>}
                           {item.stockLabel && (
                             <Badge className={item.stockLabel === "품절" ? "bg-red-50 text-danger" : item.stockLabel === "재고 부족" ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-600"}>
                               {item.stockLabel}
@@ -225,7 +225,7 @@ export function Catalog({
                             className="w-11 border-0 text-center text-[15px] font-bold outline-none"
                           />
                           <button
-                            className="flex h-10 w-10 items-center justify-center text-primary active:bg-orange-50"
+                            className="flex h-10 w-10 items-center justify-center text-primary active:bg-indigo-50"
                             onClick={() => setQty(item, qty + item.qtyStep)}
                             aria-label="수량 증가"
                           >
@@ -247,7 +247,7 @@ export function Catalog({
         <div className="fixed inset-x-0 bottom-[56px] z-30 mx-auto max-w-lg px-4 pb-2">
           <Link
             href="/app/cart"
-            className="flex h-13 items-center justify-between rounded-2xl bg-primary px-5 py-3.5 text-white shadow-lg shadow-orange-200 active:bg-primary-hover"
+            className="flex h-13 items-center justify-between rounded-2xl bg-primary px-5 py-3.5 text-white shadow-lg shadow-indigo-200 active:bg-primary-hover"
           >
             <span className="text-sm font-medium">{cart.size}개 상품</span>
             <span className="text-base font-bold">{formatNumber(cartTotal)}원 · 장바구니 보기</span>

@@ -136,7 +136,7 @@ export function CartView({
           <Badge className={STORAGE_COLOR[storage]}>{STORAGE_LABEL[storage]}</Badge>
           <ul className="mt-2 space-y-2">
             {grouped[storage].map(({ line, item }) => (
-              <li key={item.productId} className={`rounded-2xl border p-3.5 ${item.isSoldout ? "border-red-100 bg-red-50/50" : "border-border bg-white"}`}>
+              <li key={item.productId} className={`rounded-2xl border p-3.5 ${item.isSoldout ? "border-red-100 bg-red-50/50" : "border-border bg-surface"}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate text-[15px] font-semibold">{item.name}</p>
@@ -149,7 +149,7 @@ export function CartView({
                 </div>
                 {!item.isSoldout && (
                   <div className="mt-2 flex items-center justify-between">
-                    <div className="flex items-center gap-0.5 rounded-xl border border-border bg-white">
+                    <div className="flex items-center gap-0.5 rounded-xl border border-border bg-surface">
                       <button className="flex h-10 w-10 items-center justify-center" onClick={() => setQty(item, line.qty - item.qtyStep < item.minQty ? 0 : line.qty - item.qtyStep)} aria-label="감소"><Minus size={16} /></button>
                       <input
                         type="number" inputMode="numeric" value={line.qty}
@@ -177,7 +177,7 @@ export function CartView({
                 <button
                   key={a.id}
                   onClick={() => setAddressId(a.id)}
-                  className={`w-full rounded-xl border px-3.5 py-3 text-left text-sm ${addressId === a.id ? "border-primary bg-primary-light" : "border-border bg-white"}`}
+                  className={`w-full rounded-xl border px-3.5 py-3 text-left text-sm ${addressId === a.id ? "border-primary bg-primary-light" : "border-border bg-surface"}`}
                 >
                   <span className="font-semibold">{a.label}</span>
                   <span className="ml-2 text-muted">{a.address1} {a.address2 ?? ""}</span>
@@ -204,7 +204,7 @@ export function CartView({
       </section>
 
       {/* 하단 고정 주문 바 */}
-      <div className="fixed inset-x-0 bottom-[56px] z-30 mx-auto max-w-lg border-t border-border bg-white px-4 py-3">
+      <div className="fixed inset-x-0 bottom-[56px] z-30 mx-auto max-w-lg border-t border-border bg-surface px-4 py-3">
         {!minCheck.ok && (
           <p className="mb-2 text-center text-[13px] font-semibold text-danger">
             최소 주문금액 {formatNumber(store.minOrderAmount)}원까지 <u>{formatNumber(minCheck.shortage)}원</u> 남았습니다.
@@ -219,7 +219,7 @@ export function CartView({
       {/* 최종 확인 모달 */}
       {confirming && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={() => !pending && setConfirming(false)}>
-          <div className="w-full max-w-lg rounded-t-3xl bg-white p-5 pb-safe sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+          <div className="w-full max-w-lg rounded-t-3xl bg-surface p-5 pb-safe sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-lg font-bold">주문을 확정할까요?</h3>
             <div className="mt-3 rounded-xl bg-gray-50 p-3.5 text-sm">
               <div className="flex justify-between py-0.5"><span className="text-muted">상품</span><span>{entries.filter((e) => !e.item.isSoldout).length}개 품목</span></div>

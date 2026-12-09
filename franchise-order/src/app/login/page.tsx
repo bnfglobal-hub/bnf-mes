@@ -4,21 +4,23 @@ import { useActionState } from "react";
 import { loginAction, type LoginState } from "./actions";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { Logo } from "@/components/ui/logo";
 
 export default function LoginPage() {
   const [state, formAction, pending] = useActionState<LoginState, FormData>(loginAction, {});
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center bg-primary-light px-5">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary text-3xl font-black text-white shadow-lg shadow-orange-200">
-            B
-          </div>
-          <h1 className="text-2xl font-bold leading-snug">비엔에프글로벌<br />발주 시스템</h1>
+    <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-background px-5">
+      {/* 배경 그라데이션 */}
+      <div aria-hidden className="pointer-events-none absolute -top-40 left-1/2 h-[480px] w-[880px] -translate-x-1/2 rounded-full bg-gradient-to-r from-indigo-500/25 via-violet-500/20 to-sky-400/20 blur-3xl" />
+      <div className="relative w-full max-w-sm">
+        <div className="mb-8 flex flex-col items-center text-center">
+          <Logo className="scale-125" />
+          <p className="mt-5 text-sm text-muted">가맹점 발주 · 출고 · 정산을 한 곳에서</p>
         </div>
 
-        <form action={formAction} className="rounded-2xl border border-border bg-white p-5 shadow-sm">
+        <form action={formAction} className="rounded-2xl border border-border bg-surface/90 p-6 shadow-xl shadow-indigo-500/5 backdrop-blur">
+          <h1 className="mb-5 text-lg font-bold">로그인</h1>
           <div className="mb-4">
             <Label htmlFor="username">아이디 (사업자등록번호)</Label>
             <Input
@@ -45,6 +47,7 @@ export default function LoginPage() {
         <p className="mt-6 text-center text-xs text-muted">
           계정이 없거나 비밀번호를 잊으셨다면 본사 담당자에게 문의해주세요.
         </p>
+        <p className="mt-2 text-center text-[11px] text-gray-400">© ㈜비엔에프글로벌 · BNF ORDER</p>
       </div>
     </main>
   );

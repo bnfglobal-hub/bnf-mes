@@ -17,14 +17,14 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-bold">감사로그</h1>
         <form method="get" className="flex gap-2">
-          <input name="q" defaultValue={q} placeholder="액션/대상/사용자 검색" className="h-10 w-56 rounded-lg border border-border bg-white px-3 text-sm" />
+          <input name="q" defaultValue={q} placeholder="액션/대상/사용자 검색" className="h-10 w-56 rounded-lg border border-border bg-surface px-3 text-sm" />
           <button className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white">검색</button>
         </form>
       </div>
 
-      <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-white">
+      <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-surface">
         <table className="w-full min-w-[880px] text-sm">
-          <thead><tr className="border-b border-border bg-gray-50/60 text-left text-xs text-muted">
+          <thead><tr className="border-b border-border bg-background text-left text-xs text-muted">
             <th className="px-3 py-2.5">일시</th><th className="px-3 py-2.5">사용자</th><th className="px-3 py-2.5">액션</th>
             <th className="px-3 py-2.5">대상</th><th className="px-3 py-2.5">변경 전</th><th className="px-3 py-2.5">변경 후</th>
           </tr></thead>

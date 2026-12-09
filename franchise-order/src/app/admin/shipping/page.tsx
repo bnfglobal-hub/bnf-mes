@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatDateTime, formatNumber } from "@/lib/utils";
@@ -23,7 +24,13 @@ export default async function ShippingPage() {
 
   return (
     <div>
-      <h1 className="text-xl font-bold">출고·배송</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-bold">출고·배송</h1>
+        <div className="flex gap-2 text-sm font-semibold">
+          <Link href="/admin/routes" className="rounded-xl border border-border bg-surface px-3 py-1.5 hover:bg-gray-50">코스별 배송리스트</Link>
+          <Link href="/admin/statements" className="rounded-xl border border-border bg-surface px-3 py-1.5 hover:bg-gray-50">거래명세서 일괄 인쇄</Link>
+        </div>
+      </div>
 
       <Card className="mt-4">
         <CardHeader><CardTitle>출고 대기 (피킹 완료)</CardTitle></CardHeader>

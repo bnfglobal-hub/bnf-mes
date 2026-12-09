@@ -51,7 +51,7 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
       </div>
 
       {/* 필터 */}
-      <form className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-border bg-white p-3 md:grid-cols-6" method="get">
+      <form className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-border bg-surface p-3 md:grid-cols-6" method="get">
         <input type="date" name="from" defaultValue={sp.from} className="h-10 rounded-lg border border-border px-2 text-sm" />
         <input type="date" name="to" defaultValue={sp.to} className="h-10 rounded-lg border border-border px-2 text-sm" />
         <select name="status" defaultValue={sp.status ?? ""} className="h-10 rounded-lg border border-border px-2 text-sm">
@@ -67,10 +67,10 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
       </form>
 
       <BulkConfirmBar>
-        <div className="mt-3 overflow-x-auto rounded-2xl border border-border bg-white">
+        <div className="mt-3 overflow-x-auto rounded-2xl border border-border bg-surface">
           <table className="w-full min-w-[860px] text-sm">
             <thead>
-              <tr className="border-b border-border bg-gray-50/60 text-left text-xs text-muted">
+              <tr className="border-b border-border bg-background text-left text-xs text-muted">
                 <th className="w-10 px-3 py-2.5"></th>
                 <th className="px-3 py-2.5">주문번호</th>
                 <th className="px-3 py-2.5">가맹점</th>
@@ -86,9 +86,9 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
                 <tr><td colSpan={8} className="py-14 text-center text-gray-400">조건에 맞는 주문이 없습니다.</td></tr>
               )}
               {(orders ?? []).map((o) => (
-                <tr key={o.id} className="border-b border-gray-50 hover:bg-orange-50/30">
+                <tr key={o.id} className="border-b border-gray-50 hover:bg-indigo-50/30">
                   <td className="px-3 py-2.5">
-                    {o.status === "PENDING" && <input type="checkbox" data-bulk-id={o.id} className="h-4 w-4 accent-orange-500" />}
+                    {o.status === "PENDING" && <input type="checkbox" data-bulk-id={o.id} className="h-4 w-4 accent-indigo-500" />}
                   </td>
                   <td className="px-3 py-2.5">
                     <Link href={`/admin/orders/${o.id}`} className="font-semibold text-primary hover:underline">{o.order_no}</Link>
@@ -114,9 +114,9 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
       <div className="mt-3 flex items-center justify-between text-sm">
         <p className="text-muted">총 {count ?? 0}건</p>
         <div className="flex gap-1">
-          {page > 1 && <Link href={qs({ page: String(page - 1) })} className="rounded-lg border border-border bg-white px-3 py-1.5">이전</Link>}
+          {page > 1 && <Link href={qs({ page: String(page - 1) })} className="rounded-lg border border-border bg-surface px-3 py-1.5">이전</Link>}
           <span className="px-3 py-1.5 text-muted">{page} / {totalPages}</span>
-          {page < totalPages && <Link href={qs({ page: String(page + 1) })} className="rounded-lg border border-border bg-white px-3 py-1.5">다음</Link>}
+          {page < totalPages && <Link href={qs({ page: String(page + 1) })} className="rounded-lg border border-border bg-surface px-3 py-1.5">다음</Link>}
         </div>
       </div>
     </div>

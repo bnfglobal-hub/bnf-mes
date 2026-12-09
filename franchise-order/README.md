@@ -36,7 +36,7 @@ franchise-order/
 ### 1) Supabase 프로젝트 준비
 
 1. https://supabase.com 에서 프로젝트 생성
-2. SQL Editor에 `supabase/migrations/` 안의 SQL을 번호 순서대로 실행 (00001_init.sql → 00002_reset_password.sql)
+2. SQL Editor에 `supabase/migrations/` 안의 SQL을 번호 순서대로 실행 (00001_init.sql → … → 00004_settlement → 00005_brand_hq_role → 00006_brand_hq_rls, 00005와 00006은 따로 실행)
    (또는 Supabase CLI: `supabase db push`)
 3. Project Settings → API 에서 URL / anon key / service_role key 복사
 

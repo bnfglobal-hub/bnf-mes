@@ -29,7 +29,7 @@ export default async function NoticeDetailPage({ params }: { params: Promise<{ i
           <h2 className="text-lg font-bold">{notice.title}</h2>
         </div>
         <p className="mt-1 text-xs text-gray-400">{formatDateTime(notice.created_at)}</p>
-        <div className="mt-4 whitespace-pre-wrap rounded-2xl border border-border bg-white p-4 text-[15px] leading-relaxed">
+        <div className="mt-4 whitespace-pre-wrap rounded-2xl border border-border bg-surface p-4 text-[15px] leading-relaxed">
           {notice.body}
         </div>
         {(notice.attachment_urls ?? []).length > 0 && (

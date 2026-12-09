@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Bell, ChevronRight, Megaphone, RotateCcw, Clock, Truck, CreditCard } from "lucide-react";
 import { requireFranchise } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { getStoreCatalog, getGeneralCatalog, getCartLines } from "@/lib/franchise-data";
 import { loadDeliveryRule, loadHolidays, nowKst } from "@/lib/domain/order-service";
 import { canOrderToday, isBeforeCutoff, calcShipDate, formatShipDateLabel } from "@/lib/domain/delivery-date";
@@ -26,8 +27,9 @@ export default async function HomePage() {
   ]);
   const fullCatalog = [...catalog, ...generalCatalog];
 
+  const rls = await createClient(); // 공지는 RLS로 우리 가맹점 대상만 (다른 브랜드 공지 노출 방지)
   const [{ data: announcements }, { data: recentOrders }, { count: unreadCount }] = await Promise.all([
-    admin.from("announcements").select("id, title, is_important, is_pinned, created_at")
+    rls.from("announcements").select("id, title, is_important, is_pinned, created_at")
       .lte("starts_at", new Date().toISOString())
       .or(`ends_at.is.null,ends_at.gte.${new Date().toISOString()}`)
       .order("is_pinned", { ascending: false }).order("created_at", { ascending: false }).limit(3),
@@ -98,7 +100,7 @@ export default async function HomePage() {
 
       {/* 장바구니 현황 */}
       {cartLines.length > 0 && (
-        <Link href="/app/cart" className="mt-3 flex items-center justify-between rounded-2xl border border-orange-200 bg-white p-4 active:bg-orange-50">
+        <Link href="/app/cart" className="mt-3 flex items-center justify-between rounded-2xl border border-indigo-200 bg-surface p-4 active:bg-indigo-50">
           <span className="text-sm font-medium">장바구니 {cartLines.length}개 상품</span>
           <span className="flex items-center text-[15px] font-bold text-primary">
             {formatNumber(cartTotal)}원 <ChevronRight size={18} />
@@ -116,7 +118,7 @@ export default async function HomePage() {
           <ul className="space-y-1.5">
             {(announcements ?? []).map((a) => (
               <li key={a.id}>
-                <Link href={`/app/my/notices/${a.id}`} className="flex items-center gap-2 rounded-xl border border-border bg-white px-3.5 py-3 active:bg-gray-50">
+                <Link href={`/app/my/notices/${a.id}`} className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3.5 py-3 active:bg-gray-50">
                   {a.is_important && <Badge className="bg-red-50 text-danger">중요</Badge>}
                   <span className="min-w-0 flex-1 truncate text-sm">{a.title}</span>
                   <span className="text-xs text-gray-400">{formatDate(a.created_at)}</span>
@@ -138,7 +140,7 @@ export default async function HomePage() {
         ) : (
           <ul className="space-y-2">
             {(recentOrders ?? []).map((o) => (
-              <li key={o.id} className="rounded-2xl border border-border bg-white p-3.5">
+              <li key={o.id} className="rounded-2xl border border-border bg-surface p-3.5">
                 <Link href={`/app/orders/${o.id}`} className="flex items-center justify-between">
                   <div>
                     <p className="text-sm font-semibold">{o.order_no}</p>
@@ -159,7 +161,7 @@ export default async function HomePage() {
 
       {/* 바로가기 */}
       <section className="mb-4 mt-5 grid grid-cols-3 gap-2">
-        <Link href="/app/products?filter=FREQUENT" className="rounded-2xl bg-primary-light p-3.5 active:bg-orange-100">
+        <Link href="/app/products?filter=FREQUENT" className="rounded-2xl bg-primary-light p-3.5 active:bg-indigo-100">
           <p className="text-sm font-bold text-primary">자주 주문</p>
           <p className="mt-0.5 text-xs text-muted">빠른 재주문</p>
         </Link>

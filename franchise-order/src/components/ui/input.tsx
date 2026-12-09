@@ -6,8 +6,8 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
     <input
       ref={ref}
       className={cn(
-        "h-11 w-full rounded-xl border border-border bg-white px-3.5 text-[15px] outline-none transition-colors",
-        "placeholder:text-gray-400 focus:border-primary focus:ring-2 focus:ring-orange-100 disabled:bg-gray-50 disabled:text-gray-400",
+        "h-11 w-full rounded-xl border border-border bg-surface px-3.5 text-[15px] outline-none transition-[border-color,box-shadow] duration-150 ease-out",
+        "placeholder:text-gray-400 focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:bg-gray-50 disabled:text-gray-400",
         className
       )}
       {...props}
@@ -21,8 +21,8 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTML
     <textarea
       ref={ref}
       className={cn(
-        "w-full rounded-xl border border-border bg-white p-3.5 text-[15px] outline-none transition-colors",
-        "placeholder:text-gray-400 focus:border-primary focus:ring-2 focus:ring-orange-100",
+        "w-full rounded-xl border border-border bg-surface p-3.5 text-[15px] outline-none transition-[border-color,box-shadow] duration-150 ease-out",
+        "placeholder:text-gray-400 focus:border-primary focus:ring-2 focus:ring-primary/15",
         className
       )}
       {...props}
@@ -36,7 +36,7 @@ export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttrib
     <select
       ref={ref}
       className={cn(
-        "h-11 w-full rounded-xl border border-border bg-white px-3 text-[15px] outline-none focus:border-primary",
+        "h-11 w-full rounded-xl border border-border bg-surface px-3 text-[15px] outline-none transition-[border-color,box-shadow] duration-150 ease-out focus:border-primary focus:ring-2 focus:ring-primary/15",
         className
       )}
       {...props}

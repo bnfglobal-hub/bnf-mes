@@ -50,7 +50,7 @@ export function ClaimForm({ orderId, items }: { orderId: string; items: { id: st
               <button
                 onClick={() => toggle(it.id, it.qty)}
                 className={cn("flex w-full items-center justify-between rounded-xl border px-3.5 py-3 text-left text-sm",
-                  selected.has(it.id) ? "border-primary bg-primary-light" : "border-border bg-white")}
+                  selected.has(it.id) ? "border-primary bg-primary-light" : "border-border bg-surface")}
               >
                 <span className="min-w-0 truncate font-medium">{it.name}</span>
                 <span className="ml-2 shrink-0 text-xs text-muted">주문 {it.qty}개</span>

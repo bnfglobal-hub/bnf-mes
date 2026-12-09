@@ -21,7 +21,7 @@ export default async function ClaimsAdminPage() {
     <div>
       <h1 className="text-xl font-bold">클레임관리</h1>
       {(claims ?? []).length === 0 ? (
-        <p className="mt-6 rounded-2xl border border-border bg-white py-16 text-center text-gray-400">접수된 클레임이 없습니다.</p>
+        <p className="mt-6 rounded-2xl border border-border bg-surface py-16 text-center text-gray-400">접수된 클레임이 없습니다.</p>
       ) : (
         <div className="mt-4 space-y-3">
           {(claims ?? []).map((c) => (
@@ -30,7 +30,7 @@ export default async function ClaimsAdminPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="font-bold">{c.claim_no}</p>
                   <Badge className="bg-gray-100 text-gray-600">{CLAIM_TYPE_LABEL[c.claim_type]}</Badge>
-                  <Badge className={c.status === "RESOLVED" ? "bg-emerald-50 text-emerald-600" : c.status === "REJECTED" ? "bg-red-50 text-danger" : "bg-orange-50 text-orange-600"}>
+                  <Badge className={c.status === "RESOLVED" ? "bg-emerald-50 text-emerald-600" : c.status === "REJECTED" ? "bg-red-50 text-danger" : "bg-indigo-50 text-indigo-600"}>
                     {CLAIM_STATUS_LABEL[c.status]}
                   </Badge>
                   {c.resolution && <span className="text-xs text-muted">희망: {CLAIM_RESOLUTION_LABEL[c.resolution]}</span>}

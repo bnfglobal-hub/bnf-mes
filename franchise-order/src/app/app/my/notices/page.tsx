@@ -32,7 +32,7 @@ export default async function NoticesPage() {
         <ul className="mt-3 space-y-1.5 pb-6">
           {(notices ?? []).map((n) => (
             <li key={n.id}>
-              <Link href={`/app/my/notices/${n.id}`} className="flex items-center gap-2 rounded-xl border border-border bg-white px-4 py-3.5 active:bg-gray-50">
+              <Link href={`/app/my/notices/${n.id}`} className="flex items-center gap-2 rounded-xl border border-border bg-surface px-4 py-3.5 active:bg-gray-50">
                 {n.is_pinned && <Badge className="bg-gray-100 text-gray-600">고정</Badge>}
                 {n.is_important && <Badge className="bg-red-50 text-danger">중요</Badge>}
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{n.title}</span>

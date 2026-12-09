@@ -31,7 +31,7 @@ export default async function OrdersPage() {
         <ul className="mt-3 space-y-2 pb-4">
           {(orders ?? []).map((o) => (
             <li key={o.id}>
-              <Link href={`/app/orders/${o.id}`} className="block rounded-2xl border border-border bg-white p-4 active:bg-gray-50">
+              <Link href={`/app/orders/${o.id}`} className="block rounded-2xl border border-border bg-surface p-4 active:bg-gray-50">
                 <div className="flex items-center justify-between">
                   <p className="text-sm font-bold">{o.order_no}</p>
                   <Badge className={ORDER_STATUS_COLOR[o.status]}>{ORDER_STATUS_LABEL[o.status]}</Badge>

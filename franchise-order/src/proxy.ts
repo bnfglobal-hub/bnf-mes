@@ -27,7 +27,7 @@ export async function proxy(request: NextRequest) {
 
   const { data: { user } } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
-  const isProtected = path.startsWith("/app") || path.startsWith("/admin");
+  const isProtected = path.startsWith("/app") || path.startsWith("/admin") || path.startsWith("/hq");
 
   if (!user && isProtected) {
     const url = request.nextUrl.clone();

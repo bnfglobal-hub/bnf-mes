@@ -63,7 +63,7 @@ export default async function AddressesPage() {
 
       <ul className="mt-3 space-y-2">
         {(addresses ?? []).map((a) => (
-          <li key={a.id} className={`rounded-2xl border p-4 ${a.is_default ? "border-primary bg-primary-light" : "border-border bg-white"}`}>
+          <li key={a.id} className={`rounded-2xl border p-4 ${a.is_default ? "border-primary bg-primary-light" : "border-border bg-surface"}`}>
             <div className="flex items-center justify-between">
               <p className="text-sm font-bold">{a.label} {a.is_default && <span className="ml-1 text-xs font-semibold text-primary">기본</span>}</p>
               <div className="flex gap-2">
@@ -84,7 +84,7 @@ export default async function AddressesPage() {
         ))}
       </ul>
 
-      <form action={addAddress} className="mt-5 rounded-2xl border border-border bg-white p-4">
+      <form action={addAddress} className="mt-5 rounded-2xl border border-border bg-surface p-4">
         <h2 className="mb-3 text-[15px] font-bold">새 배송지 추가</h2>
         <div className="grid grid-cols-2 gap-3">
           <div><Label>이름</Label><Input name="label" placeholder="예: 매장" maxLength={30} /></div>

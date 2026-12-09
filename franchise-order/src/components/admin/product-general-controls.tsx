@@ -32,9 +32,9 @@ export function GeneralProductBulkBar({ children }: { children: React.ReactNode 
 
   return (
     <div ref={ref}>
-      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-white px-3 py-2.5">
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2.5">
         <label className="flex items-center gap-1.5 text-sm text-gray-600">
-          <input type="checkbox" className="h-4 w-4 accent-orange-500" onChange={(e) => toggleAll(e.target.checked)} />
+          <input type="checkbox" className="h-4 w-4 accent-indigo-500" onChange={(e) => toggleAll(e.target.checked)} />
           전체 선택
         </label>
         <span className="mx-1 h-4 w-px bg-border" />

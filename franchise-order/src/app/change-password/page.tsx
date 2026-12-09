@@ -19,7 +19,7 @@ export default function ChangePasswordPage() {
           </p>
         </div>
 
-        <form action={formAction} className="rounded-2xl border border-border bg-white p-5 shadow-sm">
+        <form action={formAction} className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
           <div className="mb-4">
             <Label htmlFor="password">새 비밀번호 (8자 이상)</Label>
             <Input id="password" name="password" type="password" autoComplete="new-password" required minLength={8} maxLength={100} />

@@ -41,7 +41,7 @@ export default async function PickingPage({ searchParams }: { searchParams: Prom
         <h1 className="text-xl font-bold">피킹관리</h1>
         <div className="flex items-center gap-2">
           <form method="get" className="flex items-center gap-2">
-            <input type="date" name="date" defaultValue={date} className="h-10 rounded-lg border border-border bg-white px-2 text-sm" />
+            <input type="date" name="date" defaultValue={date} className="h-10 rounded-lg border border-border bg-surface px-2 text-sm" />
             <button className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white">조회</button>
           </form>
           <PrintButton />
@@ -51,7 +51,7 @@ export default async function PickingPage({ searchParams }: { searchParams: Prom
       <p className="mt-2 hidden text-lg font-bold print:block">피킹리스트 — 출고일 {date}</p>
 
       {(orders ?? []).length === 0 ? (
-        <p className="mt-10 rounded-2xl border border-border bg-white py-16 text-center text-gray-400">
+        <p className="mt-10 rounded-2xl border border-border bg-surface py-16 text-center text-gray-400">
           {date} 출고 예정인 확정 주문이 없습니다.
         </p>
       ) : (

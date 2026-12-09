@@ -55,9 +55,9 @@ export default async function StoresAdminPage({ searchParams }: { searchParams: 
         </form>
       </div>
 
-      <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-white">
+      <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-surface">
         <table className="w-full min-w-[860px] text-sm">
-          <thead><tr className="border-b border-border bg-gray-50/60 text-left text-xs text-muted">
+          <thead><tr className="border-b border-border bg-background text-left text-xs text-muted">
             <th className="px-3 py-2.5">고객코드</th><th className="px-3 py-2.5">상호</th><th className="px-3 py-2.5">브랜드</th>
             <th className="px-3 py-2.5">거래처코드</th><th className="px-3 py-2.5 text-right">최소주문</th>
             <th className="px-3 py-2.5">출고창고</th><th className="px-3 py-2.5">상태</th><th className="px-3 py-2.5"></th>
@@ -65,7 +65,7 @@ export default async function StoresAdminPage({ searchParams }: { searchParams: 
           <tbody>
             {(stores ?? []).length === 0 && <tr><td colSpan={8} className="py-12 text-center text-gray-400">가맹점이 없습니다.</td></tr>}
             {(stores ?? []).map((s) => (
-              <tr key={s.id} className="border-b border-gray-50 hover:bg-orange-50/30">
+              <tr key={s.id} className="border-b border-gray-50 hover:bg-indigo-50/30">
                 <td className="px-3 py-2.5 font-mono text-xs">{s.store_code}</td>
                 <td className="px-3 py-2.5 font-medium">{s.name}</td>
                 <td className="px-3 py-2.5">{(s.brands as { name?: string } | null)?.name ?? "-"}</td>
@@ -85,7 +85,7 @@ export default async function StoresAdminPage({ searchParams }: { searchParams: 
         </table>
       </div>
 
-      <form action={createStore} className="mt-5 rounded-2xl border border-border bg-white p-4">
+      <form action={createStore} className="mt-5 rounded-2xl border border-border bg-surface p-4">
         <h2 className="mb-3 text-[15px] font-bold">새 가맹점 등록</h2>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <div><Label>상호 *</Label><Input name="name" required maxLength={100} /></div>

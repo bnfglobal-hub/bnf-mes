@@ -306,8 +306,9 @@ const userSchema = z.object({
   username: z.string().min(2).max(30),
   password: z.string().min(4).max(100).optional(), // 미입력 시 초기 비밀번호 1234
   fullName: z.string().min(1).max(50),
-  role: z.enum(["super_admin", "hq_admin", "warehouse", "franchise_owner", "franchise_staff"]),
+  role: z.enum(["super_admin", "hq_admin", "warehouse", "franchise_owner", "franchise_staff", "brand_hq"]),
   storeId: z.string().uuid().optional(),
+  brandId: z.string().uuid().optional(),
   phone: z.string().max(20).optional(),
 });
 
@@ -321,6 +322,15 @@ export async function createUserAction(input: z.infer<typeof userSchema>) {
   if (["franchise_owner", "franchise_staff"].includes(parsed.data.role) && !parsed.data.storeId) {
     return { ok: false, error: "가맹점 계정은 소속 가맹점을 선택해야 합니다." };
   }
+  if (parsed.data.role === "brand_hq" && !parsed.data.brandId) {
+    return { ok: false, error: "프랜차이즈 본사 계정은 브랜드를 선택해야 합니다." };
+  }
+  // 데이터 분리: 본사 계정은 브랜드만, 가맹점 계정은 가맹점만, 물류 직원은 둘 다 없음
+  const scope = parsed.data.role === "brand_hq"
+    ? { store_id: null, brand_id: parsed.data.brandId! }
+    : ["franchise_owner", "franchise_staff"].includes(parsed.data.role)
+      ? { store_id: parsed.data.storeId!, brand_id: null }
+      : { store_id: null, brand_id: null };
 
   const admin = createAdminClient();
   const initialPassword = parsed.data.password ?? INITIAL_PASSWORD;
@@ -333,7 +343,7 @@ export async function createUserAction(input: z.infer<typeof userSchema>) {
   if (error || !created.user) return { ok: false, error: `계정 생성 실패: ${error?.message ?? ""}` };
   const { error: pErr } = await admin.from("profiles").insert({
     id: created.user.id, username: normalizeUsername(parsed.data.username), full_name: parsed.data.fullName,
-    role: parsed.data.role, store_id: parsed.data.storeId ?? null, phone: parsed.data.phone ?? null,
+    role: parsed.data.role, ...scope, phone: parsed.data.phone ?? null,
   });
   if (pErr) {
     await admin.auth.admin.deleteUser(created.user.id);

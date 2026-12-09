@@ -34,7 +34,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         <Badge className={ORDER_STATUS_COLOR[order.status]}>{ORDER_STATUS_LABEL[order.status]}</Badge>
       </div>
 
-      <section className="mt-4 rounded-2xl border border-border bg-white p-4 text-sm">
+      <section className="mt-4 rounded-2xl border border-border bg-surface p-4 text-sm">
         <div className="flex justify-between py-0.5"><span className="text-muted">주문일시</span><span>{formatDateTime(order.ordered_at)}</span></div>
         <div className="flex justify-between py-0.5"><span className="text-muted">출고 예정일</span><span>{order.planned_ship_date ?? "-"}</span></div>
         {shipTo?.address1 && (
@@ -49,7 +49,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           {order.order_items.map((it: Record<string, unknown>) => {
             const snap = it.product_snapshot as { name: string; spec?: string; storage_type?: string };
             return (
-              <li key={it.id as string} className="rounded-xl border border-border bg-white px-3.5 py-3">
+              <li key={it.id as string} className="rounded-xl border border-border bg-surface px-3.5 py-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
@@ -77,7 +77,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       </section>
 
       {(order.shipments ?? []).length > 0 && (
-        <section className="mt-3 rounded-2xl border border-border bg-white p-4 text-sm">
+        <section className="mt-3 rounded-2xl border border-border bg-surface p-4 text-sm">
           <h2 className="mb-1 font-bold">배송 정보</h2>
           {order.shipments.map((s: Record<string, unknown>, i: number) => (
             <div key={i} className="py-0.5 text-gray-700">
@@ -88,7 +88,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         </section>
       )}
 
-      <section className="mt-3 rounded-2xl border border-border bg-white p-4">
+      <section className="mt-3 rounded-2xl border border-border bg-surface p-4">
         <h2 className="mb-2 text-sm font-bold">진행 이력</h2>
         <ul className="space-y-1.5 text-xs text-gray-600">
           {(order.order_status_histories ?? [])
@@ -104,10 +104,10 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
       <div className="mt-4 space-y-2">
         <div className="flex gap-2">
-          <div className="flex-1 rounded-xl border border-border bg-white px-4 py-3">
+          <div className="flex-1 rounded-xl border border-border bg-surface px-4 py-3">
             <ReorderButton orderId={order.id}>이 주문 다시 담기</ReorderButton>
           </div>
-          <Link href={`/app/orders/${order.id}/claim`} className="flex-1 rounded-xl border border-border bg-white px-4 py-3 text-center text-[13px] font-semibold text-gray-700">
+          <Link href={`/app/orders/${order.id}/claim`} className="flex-1 rounded-xl border border-border bg-surface px-4 py-3 text-center text-[13px] font-semibold text-gray-700">
             클레임 등록
           </Link>
         </div>

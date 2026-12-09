@@ -35,3 +35,17 @@
 - rate limiter가 인메모리 → 다중 인스턴스 배포 시 Upstash Redis 등으로 교체
 - 파일 업로드(클레임 사진, 공지 첨부)는 스키마·필드만 준비됨 → Supabase Storage 버킷 + 확장자/MIME/크기 검증 로직 추가 필요
 - 이카운트 인증정보는 DB가 아닌 환경변수로만 저장 (DB 저장이 필요해지면 서버 전용 암호화 필수)
+
+## 3개 포털 데이터 분리 (2026-12 추가)
+
+| 포털 | 경로 | 역할 | 볼 수 있는 데이터 |
+|---|---|---|---|
+| 가맹점 | `/app` | franchise_owner / franchise_staff | 자기 가맹점의 상품·주문·배송·클레임 |
+| 물류사(우리) | `/admin` | super_admin / hq_admin / warehouse | 전체 관리 |
+| 프랜차이즈 본사 | `/hq` | brand_hq | 자기 브랜드 가맹점의 거래내역 **열람만** |
+
+- DB 규칙(00005, 00006): brand_hq는 `auth_brand_id()` 브랜드에 속한 가맹점의 stores/orders/order_items/주문이력/출고/클레임만 SELECT 가능. 어떤 테이블에도 쓰기 정책이 없다. 입금·미수금(store_payments)은 본사에 공개하지 않는다.
+- `profiles_scope_chk`: 본사 계정은 brand_id 필수·store_id 없음, 그 외 계정은 brand_id 없음.
+- `/hq` 화면은 service role(admin) 클라이언트를 쓰지 않고 로그인 세션 클라이언트만 쓴다(`src/lib/hq-data.ts`). 코드에서 필터를 빠뜨려도 DB가 다른 브랜드 데이터를 돌려주지 않는다.
+- 검증(2026-12-09, 운영 DB에서 롤백 트랜잭션으로): 가맹점 1곳을 다른 브랜드로 옮기면 본사 계정에서 보이지 않음, 본사 계정의 주문 UPDATE는 0건, 가맹점주는 자기 가맹점 1곳·타 가맹점 주문 0건.
+- 가맹점 앱(`/app`)은 서버에서 service role로 읽되 모든 쿼리에 `profile.store_id` 조건을 건다. 홈 화면 공지는 대상 필터가 빠져 있어 다른 브랜드 공지가 보일 수 있던 문제를 RLS 클라이언트로 수정했다.

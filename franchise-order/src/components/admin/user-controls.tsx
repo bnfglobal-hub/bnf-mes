@@ -7,12 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { ROLE_LABEL } from "@/lib/constants";
 
-export function UserCreateForm({ stores, isSuperAdmin }: { stores: { id: string; name: string }[]; isSuperAdmin: boolean }) {
+export function UserCreateForm({ stores, brands, isSuperAdmin }: { stores: { id: string; name: string }[]; brands: { id: string; name: string }[]; isSuperAdmin: boolean }) {
   const router = useRouter();
-  const [form, setForm] = useState({ username: "", password: "", fullName: "", role: "franchise_owner", storeId: "", phone: "" });
+  const [form, setForm] = useState({ username: "", password: "", fullName: "", role: "franchise_owner", storeId: "", brandId: "", phone: "" });
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const isFranchise = ["franchise_owner", "franchise_staff"].includes(form.role);
+  const isBrand = form.role === "brand_hq";
 
   return (
     <div>
@@ -25,24 +26,33 @@ export function UserCreateForm({ stores, isSuperAdmin }: { stores: { id: string;
             {Object.entries(ROLE_LABEL).filter(([k]) => isSuperAdmin || k !== "super_admin").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
         </div>
-        <div><Label>소속 가맹점{isFranchise ? " *" : ""}</Label>
-          <Select value={form.storeId} onChange={(e) => setForm({ ...form, storeId: e.target.value })}>
-            <option value="">선택 안함</option>
-            {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </Select>
-        </div>
+        {isBrand ? (
+          <div><Label>소속 브랜드 *</Label>
+            <Select value={form.brandId} onChange={(e) => setForm({ ...form, brandId: e.target.value })}>
+              <option value="">선택</option>
+              {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </Select>
+          </div>
+        ) : (
+          <div><Label>소속 가맹점{isFranchise ? " *" : ""}</Label>
+            <Select value={form.storeId} disabled={!isFranchise} onChange={(e) => setForm({ ...form, storeId: e.target.value })}>
+              <option value="">{isFranchise ? "선택" : "해당 없음"}</option>
+              {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </Select>
+          </div>
+        )}
         <div><Label>연락처</Label><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
       </div>
       {msg && <p className="mt-2 text-sm text-muted">{msg}</p>}
-      <p className="mt-2 text-xs text-muted">생성된 계정은 최초 로그인 시 비밀번호 변경이 강제됩니다.</p>
+      <p className="mt-2 text-xs text-muted">생성된 계정은 최초 로그인 시 비밀번호 변경이 강제됩니다. 프랜차이즈 본사 계정은 선택한 브랜드 가맹점의 거래내역만 열람할 수 있습니다(수정 불가).</p>
       <Button className="mt-3" disabled={pending || !form.username || !form.fullName}
         onClick={() => startTransition(async () => {
           const r = await createUserAction({
             username: form.username.trim(), password: form.password || undefined, fullName: form.fullName.trim(),
-            role: form.role as "hq_admin", storeId: form.storeId || undefined, phone: form.phone || undefined,
+            role: form.role as "hq_admin", storeId: isFranchise ? form.storeId || undefined : undefined, brandId: isBrand ? form.brandId || undefined : undefined, phone: form.phone || undefined,
           });
           setMsg(r.ok ? `계정이 생성되었습니다. (초기 비밀번호: ${form.password || "1234"})` : r.error ?? "실패");
-          if (r.ok) { setForm({ username: "", password: "", fullName: "", role: form.role, storeId: form.storeId, phone: "" }); router.refresh(); }
+          if (r.ok) { setForm({ username: "", password: "", fullName: "", role: form.role, storeId: form.storeId, brandId: form.brandId, phone: "" }); router.refresh(); }
         })}>
         {pending ? "생성 중..." : "계정 생성"}
       </Button>

@@ -25,13 +25,13 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
         <div className="mt-2.5 flex rounded-xl bg-gray-100 p-1">
           <Link
             href="/app/products"
-            className={cn("flex-1 rounded-lg py-2 text-center text-sm font-semibold", !isGeneral ? "bg-white text-primary shadow-sm" : "text-gray-500")}
+            className={cn("flex-1 rounded-lg py-2 text-center text-sm font-semibold", !isGeneral ? "bg-surface text-primary shadow-sm" : "text-gray-500")}
           >
             거래 품목 ({storeItems.length})
           </Link>
           <Link
             href="/app/products?tab=general"
-            className={cn("flex-1 rounded-lg py-2 text-center text-sm font-semibold", isGeneral ? "bg-white text-primary shadow-sm" : "text-gray-500")}
+            className={cn("flex-1 rounded-lg py-2 text-center text-sm font-semibold", isGeneral ? "bg-surface text-primary shadow-sm" : "text-gray-500")}
           >
             공산품 ({generalItems.length})
           </Link>

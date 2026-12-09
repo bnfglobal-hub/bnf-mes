@@ -75,7 +75,7 @@ export default async function ProductEditPage({ params }: { params: Promise<{ id
         <h1 className="text-xl font-bold">상품 수정 — {p.name}</h1>
       </div>
 
-      <form action={updateProduct} className="mt-4 rounded-2xl border border-border bg-white p-5">
+      <form action={updateProduct} className="mt-4 rounded-2xl border border-border bg-surface p-5">
         <input type="hidden" name="id" value={p.id} />
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           <div className="col-span-2"><Label>품명 *</Label><Input name="name" required defaultValue={p.name} maxLength={100} /></div>
@@ -106,7 +106,7 @@ export default async function ProductEditPage({ params }: { params: Promise<{ id
         <div className="mt-4 flex flex-wrap gap-4">
           {CHECKS.map((c) => (
             <label key={c.name} className="flex items-center gap-1.5 text-sm">
-              <input type="checkbox" name={c.name} defaultChecked={c.checked} className="h-4 w-4 accent-orange-500" /> {c.label}
+              <input type="checkbox" name={c.name} defaultChecked={c.checked} className="h-4 w-4 accent-indigo-500" /> {c.label}
             </label>
           ))}
         </div>

@@ -90,7 +90,7 @@ export default async function DashboardPage() {
       <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {STATS.map((s) => (
           <Link key={s.label} href={s.href}>
-            <Card className={`h-full p-4 transition-shadow hover:shadow-md ${s.danger ? "border-red-200 bg-red-50/50" : s.accent ? "border-orange-200" : ""}`}>
+            <Card className={`h-full p-4 transition-shadow hover:shadow-md ${s.danger ? "border-red-200 bg-red-50/50" : s.accent ? "border-indigo-200" : ""}`}>
               <p className="text-xs text-muted">{s.label}</p>
               <p className={`mt-1 text-xl font-bold ${s.danger ? "text-danger" : ""}`}>{s.value}</p>
               {s.sub && <p className="text-xs text-muted">{s.sub}</p>}

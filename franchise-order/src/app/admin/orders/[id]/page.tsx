@@ -33,6 +33,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
         <h1 className="text-xl font-bold">{order.order_no}</h1>
         <Badge className={ORDER_STATUS_COLOR[order.status]}>{ORDER_STATUS_LABEL[order.status]}</Badge>
         <Badge className={ERP_STATUS_COLOR[order.erp_status]}>ERP: {ERP_STATUS_LABEL[order.erp_status]}</Badge>
+        <Link href={`/admin/statements?id=${order.id}`} className="ml-auto rounded-xl border border-border bg-surface px-3 py-1.5 text-sm font-semibold hover:bg-gray-50">거래명세서 인쇄</Link>
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
@@ -53,7 +54,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
                 {shipTo.delivery_note ? <span className="text-muted"> · {shipTo.delivery_note}</span> : null}
               </p>
             )}
-            {order.memo && <p className="mt-2 rounded-lg bg-orange-50 px-3 py-2">메모: {order.memo}</p>}
+            {order.memo && <p className="mt-2 rounded-lg bg-indigo-50 px-3 py-2">메모: {order.memo}</p>}
           </CardContent>
         </Card>
 
