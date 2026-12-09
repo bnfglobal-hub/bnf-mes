@@ -22170,6 +22170,7 @@ const DEFAULT_NAV_SECTIONS=[
   ]},
   {label:'🔗 바로가기',type:'quicklinks',items:[{id:'links',l:'바로가기',ic:'🔗'}]},
   {label:'⚙️ 관리자',type:'admin',adminOnly:true,items:[
+    {id:'pcost',l:'제품별 원가 분석',ic:'🧮'},
     {id:'salesStat',l:'매출 현황',ic:'💵'},
     {id:'purchaseStat',l:'매입 현황',ic:'🧾'},
     {id:'wehago',l:'재무 현황',ic:'🏦'},
@@ -22420,7 +22421,7 @@ function loadNavSections(){
               /* 같은 폴더의 짝 메뉴 앞에 끼워넣기 */
               const bi=it.before?sec.items.findIndex(x=>x&&x.id===it.before):-1;
               const item={id:it.id,l:it.l,ic:it.ic};
-              if(bi>=0)sec.items.splice(bi,0,item);else sec.items.push(item);
+              if(bi>=0)sec.items.splice(bi,0,item);else if(it.top)sec.items.unshift(item);else sec.items.push(item);
               changed=true;
             }});
           };
@@ -22447,6 +22448,7 @@ function loadNavSections(){
             {id:'ga_ledger',l:'거래처원장',ic:'📒'},
             {id:'ga_outnote',l:'출고증',ic:'🚚'}]);
           ensure({t:'admin',m:'관리자',label:'⚙️ 관리자'},[
+            {id:'pcost',l:'제품별 원가 분석',ic:'🧮',top:true},
             {id:'webana',l:'홈페이지 방문 분석',ic:'🌐'},
             {id:'fixcost',l:'고정비',ic:'🏭'}]);
           ensure({t:'dept_rnd',m:'연구개발',label:'🔬 연구개발부서'},[
@@ -22471,15 +22473,16 @@ const NAV_NEW_ITEMS=[
   {sec:{t:'dept_ga',m:'경영지원'},item:{id:'ga_outnote',l:'출고증',ic:'🚚'}},
   {sec:{t:'admin',m:'관리자'},item:{id:'webana',l:'홈페이지 방문 분석',ic:'🌐'}},
   {sec:{t:'admin',m:'관리자'},item:{id:'fixcost',l:'고정비',ic:'🏭'}},
+  {sec:{t:'admin',m:'관리자'},item:{id:'pcost',l:'제품별 원가 분석',ic:'🧮'},top:true},
   {sec:{t:'factory',m:'이천공장'},item:{id:'gate',l:'정문 자바라',ic:'🚧'}}
 ];
 function ensureNavItems(arr){
   if(!Array.isArray(arr))return arr;
   const has=id=>arr.some(x=>x&&Array.isArray(x.items)&&x.items.some(i=>i&&(i.kind==='folder'?(i.items||[]).some(c=>c&&c.id===id):i.id===id)));
-  NAV_NEW_ITEMS.forEach(({sec,item})=>{
+  NAV_NEW_ITEMS.forEach(({sec,item,top})=>{
     if(has(item.id))return;
     const tgt=arr.find(x=>x&&Array.isArray(x.items)&&(x.type===sec.t||String(x.label||'').indexOf(sec.m)>=0));
-    if(tgt)tgt.items.push({id:item.id,l:item.l,ic:item.ic});
+    if(tgt){const it={id:item.id,l:item.l,ic:item.ic};if(top)tgt.items.unshift(it);else tgt.items.push(it);}
   });
   return arr;
 }
@@ -24694,6 +24697,255 @@ function GateAdmin({onChange}){
       R('button',{className:'btn bp',disabled:busy,onClick:saveCfg},busy?'저장 중…':'설정 저장'),
       msg?R('span',{style:{fontSize:12.5,color:msg.indexOf('실패')>=0||msg.indexOf('않')>=0?'#DC2626':'#047857'}},msg):null));
 }
+/* 고정비 화면의 '하루 발생 비용'과 같은 계산 — 제품별 원가 분석에서 고정비로 끌어다 쓴다 */
+function fixcostDaily(d){
+  if(!d||!Array.isArray(d.groups))return 0;
+  const year=new Date().getFullYear();
+  const totalDays=((year%4===0&&year%100!==0)||year%400===0)?366:365;
+  let weekend=0;for(let t=new Date(year,0,1);t.getFullYear()===year;t.setDate(t.getDate()+1)){const w=t.getDay();if(w===0||w===6)weekend++;}
+  const monthDays=Math.round((totalDays-weekend-(+d.holiday||0))/12*10)/10;
+  const fix=d.groups.reduce((a,g)=>a+(g.items||[]).reduce((b,it)=>b+(+it.amt||0)/Math.max(1,+it.months||1),0),0);
+  const lab=(d.labor||[]).reduce((a,x)=>a+(+x.amt||0),0);
+  return monthDays>0?(fix+lab)/monthDays:0;
+}
+
+/* ═══ 관리자: 제품별 원가 분석 (2026-12-09) — 사용자 엑셀(코스트코 청국장) 형식
+   반제품(육수 등) 배합 → g당 단가 / 제품 구성 → 재료비 / 직접 인건비(공정별 인원×일당÷일 생산량)
+   / 간접비(고정비=고정비 메뉴 하루 발생 비용 자동, 박스·물류·FSC 등 금액÷나눌 수량) → 총 원가, 견적가 대비 마진
+   저장: app_state id=1 state_data.bnf_pcost (set_state_key) — 금액은 코드에 넣지 않음 */
+const PC_ST={prod:'현재 생산중',dev:'개발중'};
+function pcId(p){return (p||'x')+Date.now().toString(36)+Math.random().toString(36).slice(2,5);}
+function pcNew(status){
+  return {id:pcId('p'),name:'',status:status||'prod',qty:'',quote:'',note:'',
+    subs:[],rows:[],
+    wage:'',labor:['선별','박스포장','적재/보조'].map(n=>({id:pcId('w'),name:n,n:''})),
+    fixMode:'auto',fixAmt:'',
+    extras:[{id:pcId('e'),name:'박스',amt:'',div:''},{id:pcId('e'),name:'물류',amt:'',div:''},{id:pcId('e'),name:'FSSC 22000',amt:'',div:''}]};
+}
+/* 소수 입력칸: 평소엔 콤마(소수 4자리까지), 누르면 숫자만 */
+function PcNum({v,on,w,ph,ro}){
+  const[f,setF]=useState(false);
+  const[s,setS]=useState('');
+  const show=v===''||v==null?'':(+v).toLocaleString('ko-KR',{maximumFractionDigits:4});
+  return R('input',{inputMode:'decimal',readOnly:!!ro,value:f?s:show,placeholder:ph||'',
+    onFocus:e=>{if(ro)return;setF(true);setS(v===''||v==null?'':String(v));const el=e.target;setTimeout(()=>{try{el.select();}catch(_){}},0);},
+    onBlur:()=>setF(false),
+    onChange:e=>{const t=e.target.value.replace(/[^0-9.]/g,'');setS(t);on&&on(t===''?'':(+t||0));},
+    style:{width:w||'100%',textAlign:'right',border:'1px solid '+(ro?'transparent':'var(--bd,#E5E7EB)'),borderRadius:6,padding:'5px 7px',font:'inherit',
+      background:ro?'var(--bg3,#F3F4F6)':'var(--bg2,#fff)',color:ro?'var(--tm)':'inherit'}});
+}
+function pcCalc(p,fixDay){
+  const n=x=>+x||0;
+  const subs=(p.subs||[]).map(s=>{
+    const w=(s.rows||[]).reduce((a,r)=>a+n(r.w),0);
+    const c=(s.rows||[]).reduce((a,r)=>a+n(r.w)*n(r.price),0);
+    return {id:s.id,w,c,perG:w>0?c/w:0};
+  });
+  const subOf=id=>subs.find(s=>s.id===id);
+  const rowPrice=r=>r.sub?(subOf(r.sub)||{perG:0}).perG:n(r.price);
+  const matW=(p.rows||[]).reduce((a,r)=>a+n(r.w),0);
+  const mat=(p.rows||[]).reduce((a,r)=>a+n(r.w)*rowPrice(r),0);
+  const qty=n(p.qty);
+  const heads=(p.labor||[]).reduce((a,r)=>a+n(r.n),0);
+  const laborDay=heads*n(p.wage);
+  const labor=qty>0?laborDay/qty:0;
+  const fixD=p.fixMode==='manual'?n(p.fixAmt):fixDay;
+  const fix=qty>0?fixD/qty:0;
+  const extra=(p.extras||[]).map(e=>{const dv=n(e.div)||qty;return dv>0?n(e.amt)/dv:0;});
+  const total=mat+labor+fix+extra.reduce((a,b)=>a+b,0);
+  const quote=n(p.quote);
+  const margin=quote-total;
+  return {subs,subOf,rowPrice,matW,mat,qty,heads,laborDay,labor,fixD,fix,extra,total,quote,margin,
+    rate:quote>0?margin/quote*100:null,marginDay:margin*qty};
+}
+function PageProdCost({user}){
+  const[d,setD]=useState(null);
+  const[fixDay,setFixDay]=useState(0);
+  const[tab,setTab]=useState('prod');
+  const[sel,setSel]=useState('');
+  const[dirty,setDirty]=useState(false);
+  const[busy,setBusy]=useState(false);
+  const[msg,setMsg]=useState('');
+  const load=async()=>{
+    try{
+      const{data}=await sbClient.from('app_state').select('v:state_data->bnf_pcost,f:state_data->bnf_fixcost').eq('id',1).maybeSingle();
+      const v=data&&data.v;
+      setD(v&&Array.isArray(v.products)?v:{products:[]});
+      setFixDay(fixcostDaily(data&&data.f));
+    }catch(e){setD({products:[]});}
+    setDirty(false);
+  };
+  useEffect(()=>{load();},[]);
+  useEffect(()=>{if(!dirty)return;const h=e=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',h);return()=>window.removeEventListener('beforeunload',h);},[dirty]);
+  if(!d)return R('div',{className:'pg fa'},R('div',{style:{padding:40,textAlign:'center',color:'var(--tm)'}},'불러오는 중…'));
+  const nf=(x,k)=>(Math.round((+x||0)*Math.pow(10,k||0))/Math.pow(10,k||0)).toLocaleString('ko-KR',{maximumFractionDigits:k||0});
+  const upd=fn=>{setD(p=>{const n=JSON.parse(JSON.stringify(p));fn(n);return n;});setDirty(true);setMsg('');};
+  const save=async()=>{
+    setBusy(true);
+    try{
+      const v={...d,updatedBy:(user&&user.name)||'',updatedAt:now2()};
+      const{error}=await sbClient.rpc('set_state_key',{k:'bnf_pcost',v});
+      if(error)throw error;
+      setD(v);setDirty(false);setMsg('저장됨 '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}));
+    }catch(e){alert('저장 실패: '+(e.message||e));}
+    setBusy(false);
+  };
+  const prods=d.products||[];
+  const list=prods.filter(p=>(p.status||'prod')===tab);
+  const pi=prods.findIndex(p=>p.id===sel&&(p.status||'prod')===tab);
+  const P=pi>=0?prods[pi]:null;
+  const up=fn=>upd(n=>fn(n.products[pi]));
+  const addProd=()=>{const np=pcNew(tab);upd(n=>{n.products.push(np);});setSel(np.id);};
+
+  const th={padding:'7px 6px',fontSize:12,color:'var(--tm)',fontWeight:600,borderBottom:'1px solid var(--bd,#E5E7EB)',whiteSpace:'nowrap',textAlign:'right'};
+  const thL={...th,textAlign:'left'};
+  const td={padding:'4px 6px',borderBottom:'1px solid var(--bd,#F1F1F1)',fontSize:13,verticalAlign:'middle'};
+  const tdR={...td,textAlign:'right',fontVariantNumeric:'tabular-nums'};
+  const tf={...tdR,fontWeight:800,borderBottom:'none',paddingTop:7};
+  const txt=(v,on,ph,w)=>R('input',{value:v||'',placeholder:ph||'',onChange:e=>on(e.target.value),
+    style:{width:w||'100%',border:'1px solid var(--bd,#E5E7EB)',borderRadius:6,padding:'5px 7px',font:'inherit',background:'var(--bg2,#fff)'}});
+  const delB=fn=>R('button',{onClick:fn,title:'줄 삭제','aria-label':'줄 삭제',style:{border:'none',background:'none',color:'#9CA3AF',cursor:'pointer',fontSize:13,padding:'4px 6px'}},'✕');
+  const card=(title,right,kids)=>R('div',{className:'card',style:{padding:'12px 14px',marginTop:14}},
+    R('div',{style:{display:'flex',alignItems:'center',gap:8,marginBottom:6,flexWrap:'wrap'}},R('div',{style:{fontWeight:800}},title),right?R('div',{style:{marginLeft:'auto',fontWeight:700,fontSize:13}},right):null),...kids);
+  const tbl=(minW,head,body,foot)=>R('div',{style:{overflowX:'auto'}},R('table',{style:{width:'100%',borderCollapse:'collapse',minWidth:minW}},
+    R('thead',null,R('tr',null,...head)),R('tbody',null,...body),foot?R('tfoot',null,...foot):null));
+  const addBtn=(l,fn)=>R('button',{className:'btn bw btn-sm',style:{marginTop:8,marginRight:6},onClick:fn},l);
+
+  /* 목록 */
+  const tabBtn=k=>R('button',{key:k,className:'btn btn-sm '+(tab===k?'bp':'bw'),onClick:()=>{setTab(k);setSel('');}},
+    PC_ST[k]+' ('+prods.filter(p=>(p.status||'prod')===k).length+')');
+  const listView=R('div',{className:'card',style:{padding:'4px 0',marginTop:12}},
+    list.length?tbl(520,[R('th',{key:1,style:{...thL,paddingLeft:14}},'제품'),R('th',{key:2,style:th},'일 생산량'),R('th',{key:3,style:th},'개당 원가'),
+      R('th',{key:4,style:th},'견적가'),R('th',{key:5,style:th},'마진'),R('th',{key:6,style:{...th,paddingRight:14}},'마진율')],
+      list.map(p=>{const c=pcCalc(p,fixDay);const on=p.id===sel;
+        return R('tr',{key:p.id,onClick:()=>setSel(on?'':p.id),style:{cursor:'pointer',background:on?'var(--bg3,#F3F4F6)':''}},
+          R('td',{style:{...td,paddingLeft:14,fontWeight:700}},(p.name||'(이름 없음)'),p.note?R('span',{style:{fontWeight:400,color:'var(--tm)',fontSize:12}},' · '+p.note):null),
+          R('td',{style:tdR},c.qty?nf(c.qty):'-'),
+          R('td',{style:tdR},nf(c.total,1)),
+          R('td',{style:tdR},c.quote?nf(c.quote):'-'),
+          R('td',{style:{...tdR,fontWeight:700,color:!c.quote?'var(--tm)':c.margin>=0?'#047857':'#B91C1C'}},c.quote?nf(c.margin,1):'-'),
+          R('td',{style:{...tdR,paddingRight:14,color:'var(--tm)'}},c.rate==null?'-':nf(c.rate,1)+'%'));}))
+    :R('div',{style:{padding:'22px 14px',fontSize:13,color:'var(--tm)',textAlign:'center'}},PC_ST[tab]+' 제품이 없습니다. 오른쪽 위 [＋ 제품 추가]로 만드세요.'));
+
+  /* 상세 */
+  let detail=null;
+  if(P){
+    const c=pcCalc(P,fixDay);
+    const subCards=(P.subs||[]).map((s,si)=>{const sc=c.subs[si];
+      return card(R('span',null,'🥣 반제품 ',R('span',{style:{display:'inline-block',width:160,verticalAlign:'middle',marginLeft:4}},txt(s.name,v=>up(p=>{p.subs[si].name=v;}),'예: 육수'))),
+        'g당 '+nf(sc.perG,4)+'원',[
+        tbl(560,[R('th',{key:1,style:{...thL,width:100}},'매입처'),R('th',{key:2,style:thL},'구분'),R('th',{key:3,style:{...th,width:90}},'중량(g)'),
+          R('th',{key:4,style:{...th,width:100}},'매입단가(원/g)'),R('th',{key:5,style:{...th,width:100}},'적용단가'),R('th',{key:6,style:{...th,width:30}},'')],
+          (s.rows||[]).map((r,ri)=>R('tr',{key:r.id},
+            R('td',{style:td},txt(r.sup,v=>up(p=>{p.subs[si].rows[ri].sup=v;}),'매입처')),
+            R('td',{style:td},txt(r.name,v=>up(p=>{p.subs[si].rows[ri].name=v;}),'원료명')),
+            R('td',{style:td},R(PcNum,{v:r.w,on:v=>up(p=>{p.subs[si].rows[ri].w=v;})})),
+            R('td',{style:td},R(PcNum,{v:r.price,on:v=>up(p=>{p.subs[si].rows[ri].price=v;})})),
+            R('td',{style:tdR},nf((+r.w||0)*(+r.price||0),3)),
+            R('td',{style:td},delB(()=>up(p=>{p.subs[si].rows.splice(ri,1);}))))),
+          [R('tr',{key:'t'},R('td',{style:tf,colSpan:2},''),R('td',{style:tf},nf(sc.w,2)),R('td',{style:tf}),R('td',{style:tf},nf(sc.c,3)),R('td',{style:tf})),
+           R('tr',{key:'g'},R('td',{style:{...tf,fontWeight:600,color:'var(--tm)',paddingTop:0},colSpan:4},'g당 단가 (적용단가 합 ÷ 중량 합)'),R('td',{style:{...tf,paddingTop:0,color:'#C2410C'}},nf(sc.perG,6)),R('td',{style:tf}))]),
+        addBtn('＋ 원료 추가',()=>up(p=>{p.subs[si].rows.push({id:pcId('r'),sup:'',name:'',w:'',price:''});})),
+        addBtn('＋ 제품 구성에 넣기',()=>up(p=>{p.rows.unshift({id:pcId('r'),name:s.name||'반제품',w:sc.w||'',price:'',sub:s.id});})),
+        (s.rows||[]).length?null:addBtn('반제품 삭제',()=>up(p=>{p.subs.splice(si,1);p.rows.forEach(r=>{if(r.sub===s.id)r.sub='';});}))]);});
+    detail=R('div',null,
+      R('div',{className:'card',style:{padding:'12px 14px',marginTop:14}},
+        R('div',{style:{display:'flex',gap:10,flexWrap:'wrap',alignItems:'flex-end'}},
+          R('label',{style:{flex:'2 1 200px',fontSize:12,color:'var(--tm)'}},'제품명',txt(P.name,v=>up(p=>{p.name=v;}),'예: 코스트코 청국장')),
+          R('label',{style:{flex:'1 1 120px',fontSize:12,color:'var(--tm)'}},'구분',
+            R('select',{value:P.status||'prod',onChange:e=>{const v=e.target.value;up(p=>{p.status=v;});setTab(v);},
+              style:{width:'100%',border:'1px solid var(--bd,#E5E7EB)',borderRadius:6,padding:'5px 7px',font:'inherit',background:'var(--bg2,#fff)'}},
+              ...Object.keys(PC_ST).map(k=>R('option',{key:k,value:k},PC_ST[k])))),
+          R('label',{style:{flex:'1 1 110px',fontSize:12,color:'var(--tm)'}},'일 생산량(개)',R(PcNum,{v:P.qty,on:v=>up(p=>{p.qty=v;})})),
+          R('label',{style:{flex:'1 1 110px',fontSize:12,color:'var(--tm)'}},'견적가(원)',R(PcNum,{v:P.quote,on:v=>up(p=>{p.quote=v;})})),
+          R('label',{style:{flex:'2 1 200px',fontSize:12,color:'var(--tm)'}},'메모',txt(P.note,v=>up(p=>{p.note=v;}),'거래처·규격 등'))),
+        R('div',{style:{display:'flex',gap:6,marginTop:10,flexWrap:'wrap'}},
+          R('button',{className:'btn bw btn-sm',onClick:()=>{const cp=JSON.parse(JSON.stringify(P));cp.id=pcId('p');cp.name=(P.name||'')+' (복사)';upd(n=>{n.products.splice(pi+1,0,cp);});setSel(cp.id);}},'복제'),
+          R('button',{className:'btn bw btn-sm',onClick:()=>{if(!confirm('"'+(P.name||'이름 없음')+'" 제품을 지울까요? (저장해야 반영)'))return;upd(n=>{n.products.splice(pi,1);});setSel('');}},'삭제'))),
+      /* 결과 요약 */
+      R('div',{style:{display:'flex',gap:10,flexWrap:'wrap',marginTop:14}},
+        ...[['개당 총 원가',nf(c.total,1)+'원','재료 '+nf(c.mat,1)+' · 인건비 '+nf(c.labor,1)+' · 간접비 '+nf(c.fix+c.extra.reduce((a,b)=>a+b,0),1),'#C2410C'],
+          ['견적가',c.quote?nf(c.quote)+'원':'-','',null],
+          ['개당 마진',c.quote?nf(c.margin,1)+'원':'-',c.rate==null?'':'마진율 '+nf(c.rate,1)+'%',c.margin>=0?'#047857':'#B91C1C'],
+          ['일 마진',c.quote&&c.qty?nf(c.marginDay)+'원':'-','개당 마진 × 일 생산량 '+(c.qty?nf(c.qty):'-'),null]].map(([l,v,s,col])=>
+          R('div',{key:l,className:'card',style:{padding:'12px 14px',flex:'1 1 160px',minWidth:150}},
+            R('div',{style:{fontSize:12,color:'var(--tm)'}},l),
+            R('div',{style:{fontSize:20,fontWeight:800,marginTop:4,color:col||'inherit'}},v),
+            s?R('div',{style:{fontSize:11.5,color:'var(--tm)',marginTop:3}},s):null))),
+      ...subCards,
+      addBtn('＋ 반제품(육수·소스 등) 추가',()=>up(p=>{(p.subs=p.subs||[]).push({id:pcId('s'),name:'',rows:[{id:pcId('r'),sup:'',name:'',w:'',price:''}]});})),
+      card('📦 제품 구성 (개당)','재료비 '+nf(c.mat,3)+'원',[
+        tbl(500,[R('th',{key:1,style:thL},'구분'),R('th',{key:2,style:{...th,width:90}},'중량(g)'),R('th',{key:3,style:{...th,width:110}},'매입단가(원/g)'),
+          R('th',{key:4,style:{...th,width:100}},'적용단가'),R('th',{key:5,style:{...th,width:30}},'')],
+          (P.rows||[]).map((r,ri)=>{const linked=r.sub&&c.subOf(r.sub);
+            return R('tr',{key:r.id},
+              R('td',{style:td},txt(r.name,v=>up(p=>{p.rows[ri].name=v;}),'원료·부재료')),
+              R('td',{style:td},R(PcNum,{v:r.w,on:v=>up(p=>{p.rows[ri].w=v;})})),
+              R('td',{style:td,title:linked?'반제품 g당 단가 자동':''},linked?R(PcNum,{v:Math.round(linked.perG*1e6)/1e6,ro:true}):R(PcNum,{v:r.price,on:v=>up(p=>{p.rows[ri].price=v;})})),
+              R('td',{style:tdR},nf((+r.w||0)*c.rowPrice(r),3)),
+              R('td',{style:td},delB(()=>up(p=>{p.rows.splice(ri,1);}))));}),
+          [R('tr',{key:'t'},R('td',{style:{...tf,textAlign:'left'}},'합계'),R('td',{style:tf},nf(c.matW,2)),R('td',{style:tf}),R('td',{style:tf},nf(c.mat,3)),R('td',{style:tf}))]),
+        addBtn('＋ 원료 추가',()=>up(p=>{p.rows.push({id:pcId('r'),name:'',w:'',price:''});}))]),
+      card('👷 직접 인건비','개당 '+nf(c.labor,2)+'원',[
+        R('div',{style:{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',fontSize:13,marginBottom:6}},
+          '1인 일당',R('div',{style:{width:120}},R(PcNum,{v:P.wage,on:v=>up(p=>{p.wage=v;})})),'원'),
+        tbl(320,[R('th',{key:1,style:thL},'공정'),R('th',{key:2,style:{...th,width:90}},'인원(명)'),R('th',{key:3,style:{...th,width:30}},'')],
+          (P.labor||[]).map((r,ri)=>R('tr',{key:r.id},
+            R('td',{style:td},txt(r.name,v=>up(p=>{p.labor[ri].name=v;}),'공정')),
+            R('td',{style:td},R(PcNum,{v:r.n,on:v=>up(p=>{p.labor[ri].n=v;})})),
+            R('td',{style:td},delB(()=>up(p=>{p.labor.splice(ri,1);}))))),
+          [R('tr',{key:'t'},R('td',{style:{...tf,textAlign:'left'}},'합계'),R('td',{style:tf},nf(c.heads,1)+'명'),R('td',{style:tf}))]),
+        addBtn('＋ 공정 추가',()=>up(p=>{p.labor.push({id:pcId('w'),name:'',n:''});})),
+        R('div',{style:{fontSize:12.5,color:'var(--tm)',marginTop:8}},
+          nf(c.heads,1)+'명 × 일당 '+nf(P.wage)+'원 = 일 '+nf(c.laborDay)+'원 ÷ 일 생산량 '+(c.qty?nf(c.qty):'(미입력)')+' = 개당 ',R('b',{style:{color:'inherit'}},nf(c.labor,2)+'원'))]),
+      card('🏭 간접비 (개당)','개당 '+nf(c.fix+c.extra.reduce((a,b)=>a+b,0),2)+'원',[
+        tbl(520,[R('th',{key:1,style:thL},'구분'),R('th',{key:2,style:{...th,width:130}},'금액(원)'),R('th',{key:3,style:{...th,width:110}},'나눌 수량'),
+          R('th',{key:4,style:{...th,width:100}},'개당'),R('th',{key:5,style:{...th,width:30}},'')],
+          [R('tr',{key:'fix'},
+            R('td',{style:td},R('div',{style:{fontWeight:600}},'고정비'),
+              R('label',{style:{fontSize:11.5,color:'var(--tm)',display:'inline-flex',gap:4,alignItems:'center',cursor:'pointer'}},
+                R('input',{type:'checkbox',checked:P.fixMode!=='manual',onChange:e=>{const on=e.target.checked;up(p=>{p.fixMode=on?'auto':'manual';if(!on&&!p.fixAmt)p.fixAmt=Math.round(fixDay);});}}),
+                '고정비 메뉴 하루 발생 비용 사용')),
+            R('td',{style:td},P.fixMode==='manual'?R(PcNum,{v:P.fixAmt,on:v=>up(p=>{p.fixAmt=v;})}):R(PcNum,{v:Math.round(fixDay),ro:true})),
+            R('td',{style:td},R(PcNum,{v:c.qty||'',ro:true,ph:'일 생산량'})),
+            R('td',{style:tdR},nf(c.fix,2)),R('td',{style:td})),
+           ...(P.extras||[]).map((r,ri)=>R('tr',{key:r.id},
+            R('td',{style:td},txt(r.name,v=>up(p=>{p.extras[ri].name=v;}),'박스·물류·인증 등')),
+            R('td',{style:td},R(PcNum,{v:r.amt,on:v=>up(p=>{p.extras[ri].amt=v;})})),
+            R('td',{style:td},R(PcNum,{v:r.div,ph:c.qty?nf(c.qty):'일 생산량',on:v=>up(p=>{p.extras[ri].div=v;})})),
+            R('td',{style:tdR},nf(c.extra[ri],2)),
+            R('td',{style:td},delB(()=>up(p=>{p.extras.splice(ri,1);})))))]),
+        addBtn('＋ 항목 추가',()=>up(p=>{(p.extras=p.extras||[]).push({id:pcId('e'),name:'',amt:'',div:''});})),
+        R('div',{style:{fontSize:11.5,color:'var(--tm)',marginTop:8,lineHeight:1.7}},
+          '· 고정비: 고정비 메뉴의 하루 발생 비용('+nf(fixDay)+'원) ÷ 일 생산량. 제품마다 다르게 하려면 체크를 풀고 직접 입력',R('br'),
+          '· 나눌 수량을 비우면 일 생산량으로 나눔. 박스처럼 장당 단가면 금액=박스 단가, 나눌 수량=입수')]),
+      card('💰 원가 합계',null,[
+        tbl(360,[R('th',{key:1,style:thL},'구분'),R('th',{key:2,style:{...th,width:120}},'개당(원)')],
+          [['재료비',c.mat],['직접 인건비',c.labor],['고정비',c.fix],...(P.extras||[]).map((r,ri)=>[r.name||'(항목)',c.extra[ri]])].map(([l,v],i)=>
+            R('tr',{key:i},R('td',{style:td},l),R('td',{style:tdR},nf(v,3)))),
+          [R('tr',{key:'t'},R('td',{style:{...tf,textAlign:'left'}},'총 원가'),R('td',{style:{...tf,color:'#C2410C'}},nf(c.total,3))),
+           R('tr',{key:'q'},R('td',{style:{...tf,textAlign:'left',fontWeight:600}},'견적가'),R('td',{style:{...tf,fontWeight:600}},c.quote?nf(c.quote):'-')),
+           R('tr',{key:'m'},R('td',{style:{...tf,textAlign:'left'}},'마진'+(c.rate==null?'':' ('+nf(c.rate,1)+'%)')),R('td',{style:{...tf,color:c.margin>=0?'#047857':'#B91C1C'}},c.quote?nf(c.margin,3):'-')),
+           R('tr',{key:'d'},R('td',{style:{...tf,textAlign:'left',fontWeight:600}},'일 마진 (× '+(c.qty?nf(c.qty):'-')+')'),R('td',{style:{...tf,fontWeight:600}},c.quote&&c.qty?nf(c.marginDay):'-'))])]));
+  }
+
+  return R('div',{className:'pg fa',style:{maxWidth:900}},
+    R('div',{className:'pg-hdr',style:{flexWrap:'wrap',gap:8}},
+      R('div',null,
+        R('div',{className:'pg-title'},'🧮 제품별 원가 분석'),
+        R('div',{style:{fontSize:11,color:'var(--tm)',marginTop:2}},'재료비 + 직접 인건비 + 고정비·간접비 → 개당 원가, 견적가 대비 마진'+(d.updatedAt?' · 마지막 저장 '+d.updatedAt+(d.updatedBy?' ('+d.updatedBy+')':''):''))),
+      R('div',{style:{display:'flex',gap:8,alignItems:'center',marginLeft:'auto'}},
+        msg?R('span',{style:{fontSize:12,color:'#15803D'}},msg):dirty?R('span',{style:{fontSize:12,color:'#B45309'}},'저장 안 된 변경 있음'):null,
+        dirty?R('button',{className:'btn bw btn-sm',onClick:()=>{if(confirm('저장 안 한 변경을 버릴까요?'))load();},disabled:busy},'되돌리기'):null,
+        R('button',{className:'btn bp btn-sm',onClick:save,disabled:busy||!dirty},busy?'저장 중…':'💾 저장'))),
+    R('div',{style:{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}},tabBtn('prod'),tabBtn('dev'),
+      R('button',{className:'btn bw btn-sm',style:{marginLeft:'auto'},onClick:addProd},'＋ 제품 추가')),
+    listView,
+    P?null:(list.length?R('div',{style:{fontSize:12,color:'var(--tm)',margin:'8px 2px'}},'제품을 누르면 원가 상세가 열립니다'):null),
+    detail,
+    R('div',{style:{height:30}}));
+}
+
 function PageFixCost({user}){
   const nf=n=>Math.round(+n||0).toLocaleString('ko-KR');
   const year=new Date().getFullYear();
@@ -25198,6 +25450,7 @@ const NAV_PAGES_INDEX=[
   {p:'files',title:'파일 공유',ic:'📁',keys:['파일','공유','file']},
   {p:'cost',title:'원가분석',ic:'💰',keys:['원가','분석','cost']},
   {p:'gate',title:'정문 자바라',ic:'🚧',keys:['정문','자바라','문열기','게이트','gate','리모컨','출입문']},
+  {p:'pcost',title:'제품별 원가 분석',ic:'🧮',keys:['원가','제품원가','원가분석','마진','견적가','배합','개당원가']},
   {p:'fixcost',title:'고정비',ic:'🏭',keys:['고정비','고정비용','간접비','인건비','간접인건비','일발생비용','fixed']},
   {p:'operation',title:'공장 가동률',ic:'📊',keys:['가동률','operation','utilization']},
   {p:'purchase_data',title:'매입 자료',ic:'🛒',keys:['매입','구매','purchase']},
@@ -29805,6 +30058,7 @@ function App(){
     if(page==='dart')return R(PageDartLookup,{});
     if(page==='remote'){if(!isAdmin)return R('div',{className:'pg'},R('div',{className:'empty'},R('div',{className:'empty-ic'},'🔒'),'관리자만'));return R(PageRemote,{});}
     if(page==='gate')return R(PageGate,{user});
+    if(page==='pcost'){if(!isAdmin)return R('div',{className:'pg'},R('div',{className:'empty'},R('div',{className:'empty-ic'},'🔒'),'관리자만'));return R(PageProdCost,{user});}
     if(page==='fixcost'){if(!isAdmin)return R('div',{className:'pg'},R('div',{className:'empty'},R('div',{className:'empty-ic'},'🔒'),'관리자만'));return R(PageFixCost,{user});}
     if(page==='meeting'){if(!isAdmin)return R('div',{className:'pg'},R('div',{className:'empty'},R('div',{className:'empty-ic'},'🔒'),'관리자만'));return R(PageMeeting,{user});}
     if(page==='pm_lot')return R(PageLot,{user});
