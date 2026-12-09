@@ -54,7 +54,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
                 {shipTo.delivery_note ? <span className="text-muted"> · {shipTo.delivery_note}</span> : null}
               </p>
             )}
-            {order.memo && <p className="mt-2 rounded-lg bg-indigo-50 px-3 py-2">메모: {order.memo}</p>}
+            {order.memo && <p className="mt-2 rounded-lg bg-brand-50 px-3 py-2">메모: {order.memo}</p>}
           </CardContent>
         </Card>
 

@@ -5,6 +5,7 @@ import { formatNumber } from "@/lib/utils";
 import { STORAGE_LABEL } from "@/lib/constants";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { CountUp } from "@/components/motion/count-up";
 
 export const dynamic = "force-dynamic";
 
@@ -75,12 +76,12 @@ export default async function DashboardPage() {
   const shortages = (lowStock ?? []).filter((s) => Number(s.qty) <= Number(s.safety_qty)).slice(0, 8);
 
   const STATS = [
-    { label: "오늘 주문", value: `${todayCount}건`, sub: `${formatNumber(todayAmount)}원`, href: "/admin/orders" },
-    { label: "발주 접수 (확정 대기)", value: `${pendingCount ?? 0}건`, href: "/admin/orders?status=PENDING", accent: (pendingCount ?? 0) > 0 },
-    { label: "확정 (피킹 대기)", value: `${confirmedCount ?? 0}건`, href: "/admin/orders?status=CONFIRMED" },
-    { label: "피킹 중", value: `${pickingCount ?? 0}건`, href: "/admin/picking" },
-    { label: "오늘 출고", value: `${shippedCount ?? 0}건`, href: "/admin/shipping" },
-    { label: "ERP 전송 실패", value: `${erpFailedCount ?? 0}건`, href: "/admin/ecount", danger: (erpFailedCount ?? 0) > 0 },
+    { label: "오늘 주문", value: todayCount, sub: todayAmount, href: "/admin/orders" },
+    { label: "발주 접수 (확정 대기)", value: pendingCount ?? 0, href: "/admin/orders?status=PENDING", accent: (pendingCount ?? 0) > 0 },
+    { label: "확정 (피킹 대기)", value: confirmedCount ?? 0, href: "/admin/orders?status=CONFIRMED" },
+    { label: "피킹 중", value: pickingCount ?? 0, href: "/admin/picking" },
+    { label: "오늘 출고", value: shippedCount ?? 0, href: "/admin/shipping" },
+    { label: "ERP 전송 실패", value: erpFailedCount ?? 0, href: "/admin/ecount", danger: (erpFailedCount ?? 0) > 0 },
   ];
 
   return (
@@ -90,10 +91,10 @@ export default async function DashboardPage() {
       <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {STATS.map((s) => (
           <Link key={s.label} href={s.href}>
-            <Card className={`h-full p-4 transition-shadow hover:shadow-md ${s.danger ? "border-red-200 bg-red-50/50" : s.accent ? "border-indigo-200" : ""}`}>
+            <Card className={`h-full p-4 ${s.danger ? "border-red-200 bg-red-50/50" : s.accent ? "border-brand-200" : ""}`}>
               <p className="text-xs text-muted">{s.label}</p>
-              <p className={`mt-1 text-xl font-bold ${s.danger ? "text-danger" : ""}`}>{s.value}</p>
-              {s.sub && <p className="text-xs text-muted">{s.sub}</p>}
+              <p className={`mt-1 text-xl font-bold ${s.danger ? "text-danger" : ""}`}><CountUp value={s.value} suffix="건" /></p>
+              {s.sub !== undefined && <p className="text-xs text-muted"><CountUp value={s.sub} suffix="원" /></p>}
             </Card>
           </Link>
         ))}
@@ -104,9 +105,9 @@ export default async function DashboardPage() {
           <CardHeader><CardTitle>최근 7일 주문 추이</CardTitle></CardHeader>
           <CardContent>
             <div className="flex h-36 items-end gap-2">
-              {[...trend.entries()].map(([day, amt]) => (
+              {[...trend.entries()].map(([day, amt], i) => (
                 <div key={day} className="flex flex-1 flex-col items-center gap-1">
-                  <div className="w-full rounded-t-md bg-primary/80" style={{ height: `${Math.max(4, (amt / maxTrend) * 100)}%` }} title={`${formatNumber(amt)}원`} />
+                  <div className="bar-grow w-full rounded-t-md bg-gradient-to-t from-brand-600 to-brand-400" style={{ height: `${Math.max(4, (amt / maxTrend) * 100)}%`, animationDelay: `${150 + i * 50}ms` }} title={`${formatNumber(amt)}원`} />
                   <span className="text-[10px] text-muted">{day}</span>
                 </div>
               ))}

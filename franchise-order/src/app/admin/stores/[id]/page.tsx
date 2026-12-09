@@ -172,16 +172,16 @@ export default async function StoreDetailPage({ params, searchParams }: { params
             <div className="flex gap-3">
               {DOW_LABEL.map((d, i) => (
                 <label key={i} className="flex items-center gap-1 text-sm">
-                  <input type="checkbox" name={`dd_${i}`} defaultChecked={(store.delivery_days ?? []).includes(i)} className="h-4 w-4 accent-indigo-500" /> {d}
+                  <input type="checkbox" name={`dd_${i}`} defaultChecked={(store.delivery_days ?? []).includes(i)} className="h-4 w-4 accent-brand-600" /> {d}
                 </label>
               ))}
             </div>
           </div>
 
           <div className="mt-4 flex flex-wrap gap-4">
-            <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" name="is_active" defaultChecked={store.is_active} className="h-4 w-4 accent-indigo-500" /> 사용</label>
-            <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" name="order_blocked" defaultChecked={store.order_blocked} className="h-4 w-4 accent-indigo-500" /> 주문 차단</label>
-            <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" name="is_dormant" defaultChecked={store.is_dormant} className="h-4 w-4 accent-indigo-500" /> 휴면</label>
+            <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" name="is_active" defaultChecked={store.is_active} className="h-4 w-4 accent-brand-600" /> 사용</label>
+            <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" name="order_blocked" defaultChecked={store.order_blocked} className="h-4 w-4 accent-brand-600" /> 주문 차단</label>
+            <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" name="is_dormant" defaultChecked={store.is_dormant} className="h-4 w-4 accent-brand-600" /> 휴면</label>
           </div>
           <Button type="submit" className="mt-5">저장</Button>
         </form>
@@ -263,13 +263,13 @@ function SPForm({ sp, storeId }: { sp: Record<string, unknown>; storeId: string 
         <span className="mx-0.5 text-gray-300">/</span>
         <input form={formId} name="max_order_qty" type="number" min={1} defaultValue={sp.max_order_qty != null ? Number(sp.max_order_qty) : undefined} placeholder="최대" className="h-8 w-14 rounded-lg border border-border px-1.5 text-sm" />
       </td>
-      <td className="py-1.5 pr-2"><input form={formId} type="checkbox" name="is_visible" defaultChecked={Boolean(sp.is_visible)} className="h-4 w-4 accent-indigo-500" /></td>
-      <td className="py-1.5 pr-2"><input form={formId} type="checkbox" name="is_soldout" defaultChecked={Boolean(sp.is_soldout)} className="h-4 w-4 accent-indigo-500" /></td>
+      <td className="py-1.5 pr-2"><input form={formId} type="checkbox" name="is_visible" defaultChecked={Boolean(sp.is_visible)} className="h-4 w-4 accent-brand-600" /></td>
+      <td className="py-1.5 pr-2"><input form={formId} type="checkbox" name="is_soldout" defaultChecked={Boolean(sp.is_soldout)} className="h-4 w-4 accent-brand-600" /></td>
       <td className="py-1.5">
         <form id={formId} action={updateStoreProduct}>
           <input type="hidden" name="sp_id" value={String(sp.id)} />
           <input type="hidden" name="store_id" value={storeId} />
-          <button type="submit" className="rounded-lg bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-600 hover:bg-indigo-100 hover:text-primary">저장</button>
+          <button type="submit" className="rounded-lg bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-600 hover:bg-brand-100 hover:text-primary">저장</button>
         </form>
       </td>
     </>

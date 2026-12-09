@@ -98,12 +98,12 @@ export default async function ProductsAdminPage({ searchParams }: { searchParams
       {(categories ?? []).length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           <Link href={qs({ cat: undefined, page: "1" })}
-            className={`rounded-full px-3 py-1 text-xs font-medium ${!cat ? "bg-indigo-100 text-primary" : "bg-gray-50 text-gray-500"}`}>
+            className={`rounded-full px-3 py-1 text-xs font-medium ${!cat ? "bg-brand-100 text-primary" : "bg-gray-50 text-gray-500"}`}>
             전체 분류
           </Link>
           {(categories ?? []).map((c) => (
             <Link key={c.id} href={qs({ cat: cat === c.id ? undefined : c.id, page: "1" })}
-              className={`rounded-full px-3 py-1 text-xs font-medium ${cat === c.id ? "bg-indigo-100 text-primary" : "bg-gray-50 text-gray-500"}`}>
+              className={`rounded-full px-3 py-1 text-xs font-medium ${cat === c.id ? "bg-brand-100 text-primary" : "bg-gray-50 text-gray-500"}`}>
               {c.name}
             </Link>
           ))}
@@ -122,15 +122,15 @@ export default async function ProductsAdminPage({ searchParams }: { searchParams
           <tbody>
             {(products ?? []).length === 0 && <tr><td colSpan={9} className="py-12 text-center text-gray-400">상품이 없습니다.</td></tr>}
             {(products ?? []).map((p) => (
-              <tr key={p.id} className="border-b border-gray-50 hover:bg-indigo-50/30">
+              <tr key={p.id} className="border-b border-gray-50 hover:bg-brand-50/30">
                 <td className="px-3 py-2.5">
-                  <input type="checkbox" data-product-id={p.id} className="h-4 w-4 accent-indigo-500" />
+                  <input type="checkbox" data-product-id={p.id} className="h-4 w-4 accent-brand-600" />
                 </td>
                 <td className="px-3 py-2.5 text-gray-500">{p.ecount_item_code ?? <span className="text-amber-600">미매핑</span>}</td>
                 <td className="px-3 py-2.5 font-medium">
                   {p.name}
                   {p.is_general && <Badge className="ml-1 bg-violet-50 text-violet-600">공산품</Badge>}
-                  {p.is_new && <Badge className="ml-1 bg-indigo-50 text-primary">NEW</Badge>}
+                  {p.is_new && <Badge className="ml-1 bg-brand-50 text-primary">NEW</Badge>}
                   {p.is_recommended && <Badge className="ml-1 bg-emerald-50 text-emerald-600">추천</Badge>}
                 </td>
                 <td className="px-3 py-2.5 text-gray-600">{p.spec}</td>
@@ -183,7 +183,7 @@ export default async function ProductsAdminPage({ searchParams }: { searchParams
           <div><Label>수량 증감단위</Label><Input name="qty_step" type="number" min={1} defaultValue={1} /></div>
         </div>
         <label className="mt-3 flex items-center gap-1.5 text-sm">
-          <input type="checkbox" name="is_general" className="h-4 w-4 accent-indigo-500" />
+          <input type="checkbox" name="is_general" className="h-4 w-4 accent-brand-600" />
           공산품 (전 거래처 공용 판매 — 가맹점별 부여 없이 모두에게 노출)
         </label>
         <Button type="submit" className="mt-4">상품 등록</Button>

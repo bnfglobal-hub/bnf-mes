@@ -30,7 +30,7 @@ export default async function ClaimsAdminPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="font-bold">{c.claim_no}</p>
                   <Badge className="bg-gray-100 text-gray-600">{CLAIM_TYPE_LABEL[c.claim_type]}</Badge>
-                  <Badge className={c.status === "RESOLVED" ? "bg-emerald-50 text-emerald-600" : c.status === "REJECTED" ? "bg-red-50 text-danger" : "bg-indigo-50 text-indigo-600"}>
+                  <Badge className={c.status === "RESOLVED" ? "bg-emerald-50 text-emerald-600" : c.status === "REJECTED" ? "bg-red-50 text-danger" : "bg-brand-50 text-brand-600"}>
                     {CLAIM_STATUS_LABEL[c.status]}
                   </Badge>
                   {c.resolution && <span className="text-xs text-muted">희망: {CLAIM_RESOLUTION_LABEL[c.resolution]}</span>}

@@ -44,3 +44,6 @@ next-env.d.ts
 # 접속·인증 정보 (커밋 금지)
 접속정보.md
 배포-환경변수.txt
+
+# 화면 캡처
+/screenshots/

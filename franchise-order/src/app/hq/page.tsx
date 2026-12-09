@@ -3,6 +3,7 @@ import { requireBrandHq } from "@/lib/auth";
 import { hqClient, monthBounds, validMonth } from "@/lib/hq-data";
 import { formatNumber, formatDate } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CountUp } from "@/components/motion/count-up";
 
 export const dynamic = "force-dynamic";
 
@@ -45,8 +46,8 @@ export default async function HqSummaryPage({ searchParams }: { searchParams: Pr
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-4">
-        {[["주문 건수", `${formatNumber(sum.count)}건`], ["공급가액", `${formatNumber(sum.supply)}원`], ["합계(VAT·배송비 포함)", `${formatNumber(sum.total)}원`], ["발주 가맹점", `${ordering} / ${rows.length}곳`]].map(([k, v]) => (
-          <Card key={k}><CardContent className="pt-4"><p className="text-xs text-muted">{k}</p><p className="mt-1 text-xl font-bold tabular-nums">{v}</p></CardContent></Card>
+        {([["주문 건수", sum.count, "건"], ["공급가액", sum.supply, "원"], ["합계(VAT·배송비 포함)", sum.total, "원"], ["발주 가맹점", ordering, ` / ${rows.length}곳`]] as const).map(([k, v, unit]) => (
+          <Card key={k} className="card-hover"><CardContent className="pt-4"><p className="text-xs text-muted">{k}</p><p className="mt-1 text-xl font-bold tabular-nums"><CountUp value={v} suffix={unit} /></p></CardContent></Card>
         ))}
       </div>
 

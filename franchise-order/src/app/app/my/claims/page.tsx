@@ -36,7 +36,7 @@ export default async function MyClaimsPage() {
             <li key={c.id} className="rounded-2xl border border-border bg-surface p-4">
               <div className="flex items-center justify-between">
                 <p className="text-sm font-bold">{c.claim_no}</p>
-                <Badge className={c.status === "RESOLVED" ? "bg-emerald-50 text-emerald-600" : c.status === "REJECTED" ? "bg-red-50 text-danger" : "bg-indigo-50 text-indigo-600"}>
+                <Badge className={c.status === "RESOLVED" ? "bg-emerald-50 text-emerald-600" : c.status === "REJECTED" ? "bg-red-50 text-danger" : "bg-brand-50 text-brand-600"}>
                   {CLAIM_STATUS_LABEL[c.status]}
                 </Badge>
               </div>

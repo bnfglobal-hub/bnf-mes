@@ -12,13 +12,13 @@ export default function LoginPage() {
       <p className="mb-3 text-center text-xs font-semibold text-amber-700 dark:text-amber-300">
         테스트 버전 · 버튼을 누르면 바로 들어가 볼 수 있어요
       </p>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="stagger grid grid-cols-3 gap-2">
         {(Object.keys(DEMO_PORTALS) as DemoPortal[]).map((key) => (
           <form key={key} action={demoLoginAction}>
             <input type="hidden" name="portal" value={key} />
             <button
               type="submit"
-              className="flex h-full w-full flex-col items-center gap-1 rounded-xl border border-border bg-surface px-2 py-3 text-center shadow-sm transition-transform hover:border-indigo-300 active:scale-[0.97]"
+              className="flex h-full w-full flex-col items-center gap-1 rounded-xl border border-border bg-surface px-2 py-3 text-center shadow-sm lift hover:border-brand-300 active:scale-[0.97]"
             >
               <span className="text-2xl" aria-hidden>{ICONS[key]}</span>
               <span className="text-sm font-bold">{DEMO_PORTALS[key].label}</span>

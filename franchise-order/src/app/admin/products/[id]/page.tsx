@@ -106,7 +106,7 @@ export default async function ProductEditPage({ params }: { params: Promise<{ id
         <div className="mt-4 flex flex-wrap gap-4">
           {CHECKS.map((c) => (
             <label key={c.name} className="flex items-center gap-1.5 text-sm">
-              <input type="checkbox" name={c.name} defaultChecked={c.checked} className="h-4 w-4 accent-indigo-500" /> {c.label}
+              <input type="checkbox" name={c.name} defaultChecked={c.checked} className="h-4 w-4 accent-brand-600" /> {c.label}
             </label>
           ))}
         </div>

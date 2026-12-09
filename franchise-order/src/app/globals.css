@@ -1,51 +1,92 @@
 @import "tailwindcss";
 
+/* BNF 시그니처 컬러 — MES(index.html)의 --p #D94F1E 주황 계열 + 따뜻한 무채색 */
+@theme {
+  --color-brand-50: #fff5f0;
+  --color-brand-100: #fde6da;
+  --color-brand-200: #fac9b2;
+  --color-brand-300: #f5a27f;
+  --color-brand-400: #f07040;
+  --color-brand-500: #d94f1e;
+  --color-brand-600: #c2461a;
+  --color-brand-700: #9e3412;
+  --color-brand-800: #7f2a10;
+  --color-brand-900: #5e200d;
+  --color-brand-950: #3a1408;
+  /* MES 보조색(파랑) */
+  --color-accent-blue: #1d4ed8;
+}
+
 :root {
-  /* BNF ORDER 디자인 토큰 — 라이트 */
-  --background: #f6f7fb;
+  /* BNF ORDER 디자인 토큰 — 라이트 (MES와 같은 따뜻한 바탕) */
+  --background: #f5f1ed;
   --surface: #ffffff;
-  --foreground: #0f172a;
-  --primary: #4f46e5;
-  --primary-hover: #4338ca;
-  --primary-light: #eef2ff;
-  --border: #e6e8ef;
-  --muted: #64748b;
-  --success: #16a34a;
-  --warning: #f59e0b;
+  --foreground: #221a14;
+  /* 흰 글자 대비 5.0:1 (MES #D94F1E는 4.1:1이라 버튼·글자에는 한 단계 진한 값) */
+  --primary: #c2461a;
+  --primary-hover: #9e3412;
+  --primary-light: #fdf0e9;
+  --border: #e9e2dc;
+  --muted: #75695f;
+  --success: #15803d;
+  --warning: #b45309;
   --danger: #dc2626;
   color-scheme: light;
+  /* 회색도 MES처럼 따뜻한 톤 */
+  --color-gray-50: #faf8f6;
+  --color-gray-100: #f4f1ee;
+  --color-gray-200: #e9e2dc;
+  --color-gray-300: #d9d2cb;
+  --color-gray-400: #9a9088;
+  --color-gray-500: #75695f;
+  --color-gray-600: #5c524a;
+  --color-gray-700: #3d3630;
+  --color-gray-800: #2a231e;
+  --color-gray-900: #1c1613;
 
   /* 모션 토큰 (짧게, ease-out, 화면 진입은 빠르게) */
   --motion-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --motion-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --motion-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --motion-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-/* 다크 모드: 기기 설정을 따름. 회색 단계를 뒤집어 기존 화면 클래스를 그대로 살린다 */
+/* 다크 모드: 기기 설정을 따름. 회색·브랜드 단계를 뒤집어 기존 화면 클래스를 그대로 살린다 */
 @media screen and (prefers-color-scheme: dark) {
   :root {
-    --background: #0b0d14;
-    --surface: #131722;
-    --foreground: #e6e8f0;
-    --primary: #818cf8;
-    --primary-hover: #a5b4fc;
-    --primary-light: #1e1b4b;
-    --border: #252a3a;
-    --muted: #94a3b8;
+    --background: #12100e;
+    --surface: #1b1815;
+    --foreground: #f1ebe6;
+    --primary: #f07040;
+    --primary-hover: #f58a5e;
+    --primary-light: #33190f;
+    --border: #2e2925;
+    --muted: #a39990;
     --danger: #f87171;
     color-scheme: dark;
-    --color-gray-50: #171b27;
-    --color-gray-100: #1d2230;
-    --color-gray-200: #2a3042;
-    --color-gray-300: #3a4157;
-    --color-gray-400: #6b7491;
-    --color-gray-500: #8b93ad;
-    --color-gray-600: #aab1c7;
-    --color-gray-700: #c7ccdb;
-    --color-gray-800: #dde1ea;
-    --color-gray-900: #eef0f5;
+    --color-gray-50: #1d1a17;
+    --color-gray-100: #24201c;
+    --color-gray-200: #332d28;
+    --color-gray-300: #463e37;
+    --color-gray-400: #7a7068;
+    --color-gray-500: #9a9088;
+    --color-gray-600: #b5aca4;
+    --color-gray-700: #cfc7c0;
+    --color-gray-800: #e3ddd8;
+    --color-gray-900: #f3efeb;
+    --color-brand-50: #24140d;
+    --color-brand-100: #33190f;
+    --color-brand-200: #4f2414;
+    --color-brand-300: #7a3518;
+    --color-brand-400: #b84a20;
+    --color-brand-500: #e0602f;
+    --color-brand-600: #f07040;
+    --color-brand-700: #f58a5e;
+    --color-brand-800: #f9b496;
+    --color-brand-900: #fcd9c8;
+    --color-brand-950: #fdece3;
   }
-  .bg-primary { color: #0b0d14; }
+  .bg-primary { color: #12100e; }
 }
 
 @theme inline {
@@ -62,7 +103,8 @@
   --color-danger: var(--danger);
   --ease-out: var(--motion-ease-out);
   --ease-in-out: var(--motion-ease-in-out);
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 16px -8px rgb(15 23 42 / 0.08);
+  --shadow-card: 0 1px 2px rgb(34 26 20 / 0.04), 0 4px 16px -8px rgb(34 26 20 / 0.08);
+  --shadow-lift: 0 2px 4px rgb(34 26 20 / 0.05), 0 12px 28px -10px rgb(194 70 26 / 0.22);
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
     "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
 }
@@ -118,11 +160,66 @@ input[type="number"] {
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes pop-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
+@keyframes spring-in { from { opacity: 0; transform: translateY(12px) scale(0.96); } to { opacity: 1; transform: none; } }
 .animate-drawer-in { animation: drawer-in 300ms var(--motion-ease-drawer); }
 .animate-drawer-out { animation: drawer-out 200ms var(--motion-ease-drawer) forwards; }
 .animate-fade-in { animation: fade-in 300ms var(--motion-ease-out); }
 .animate-fade-out { animation: fade-out 200ms var(--motion-ease-out) forwards; }
-.animate-pop-in { animation: pop-in 200ms var(--motion-ease-out); }
+.animate-pop-in { animation: pop-in 320ms var(--motion-ease-spring); }
+.animate-spring-in { animation: spring-in 380ms var(--motion-ease-spring) backwards; }
+
+
+/* ─── 역동적 모션 (움직임 줄이기 설정이면 아래 reduce 블록이 모두 끔) ─── */
+@keyframes rise-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes blob-drift-a {
+  0%, 100% { transform: translate(-50%, 0) scale(1); }
+  33% { transform: translate(-42%, 30px) scale(1.08); }
+  66% { transform: translate(-58%, -20px) scale(0.95); }
+}
+@keyframes blob-drift-b {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-60px, 40px) scale(1.12); }
+}
+@keyframes bar-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+
+/* 화면 진입: 본문 전체가 살짝 떠오름 (template.tsx가 화면마다 새로 붙임) */
+.page-enter { animation: rise-in 320ms var(--motion-ease-out) backwards; }
+
+/* 카드·표 행 순차 등장: 처음 8개까지만 지연, 나머지는 함께 */
+.page-enter .grid > *,
+.page-enter tbody > tr,
+.page-enter ul > li,
+.stagger > * { animation: rise-in 360ms var(--motion-ease-out) backwards; animation-delay: 320ms; }
+.page-enter .grid > :nth-child(1), .page-enter tbody > tr:nth-child(1), .page-enter ul > li:nth-child(1), .stagger > :nth-child(1) { animation-delay: 40ms; }
+.page-enter .grid > :nth-child(2), .page-enter tbody > tr:nth-child(2), .page-enter ul > li:nth-child(2), .stagger > :nth-child(2) { animation-delay: 80ms; }
+.page-enter .grid > :nth-child(3), .page-enter tbody > tr:nth-child(3), .page-enter ul > li:nth-child(3), .stagger > :nth-child(3) { animation-delay: 120ms; }
+.page-enter .grid > :nth-child(4), .page-enter tbody > tr:nth-child(4), .page-enter ul > li:nth-child(4), .stagger > :nth-child(4) { animation-delay: 160ms; }
+.page-enter .grid > :nth-child(5), .page-enter tbody > tr:nth-child(5), .page-enter ul > li:nth-child(5), .stagger > :nth-child(5) { animation-delay: 200ms; }
+.page-enter .grid > :nth-child(6), .page-enter tbody > tr:nth-child(6), .page-enter ul > li:nth-child(6), .stagger > :nth-child(6) { animation-delay: 240ms; }
+.page-enter .grid > :nth-child(7), .page-enter tbody > tr:nth-child(7), .page-enter ul > li:nth-child(7), .stagger > :nth-child(7) { animation-delay: 280ms; }
+.page-enter .grid > :nth-child(8), .page-enter tbody > tr:nth-child(8), .page-enter ul > li:nth-child(8), .stagger > :nth-child(8) { animation-delay: 320ms; }
+/* 입력 폼 안의 격자는 움직이지 않음 */
+.page-enter form .grid > * { animation: none; }
+
+/* 카드 hover 떠오름 (링크로 감싼 카드·누를 수 있는 카드) */
+[data-card] { transition: transform 220ms var(--motion-ease-out), scale 150ms var(--motion-ease-out), box-shadow 220ms var(--motion-ease-out), border-color 220ms var(--motion-ease-out); }
+@media (hover: hover) {
+  a:hover > [data-card], [data-card].card-hover:hover, .lift:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-lift);
+  }
+}
+.lift { transition: transform 220ms var(--motion-ease-out), scale 150ms var(--motion-ease-out), box-shadow 220ms var(--motion-ease-out), border-color 220ms var(--motion-ease-out); }
+
+/* 막대그래프가 아래에서 자라남 */
+.bar-grow { transform-origin: bottom; animation: bar-grow 700ms var(--motion-ease-out) backwards; }
+
+/* 로그인 배경 블롭: 천천히 떠다님 */
+.blob-a { animation: blob-drift-a 24s ease-in-out infinite; }
+.blob-b { animation: blob-drift-b 30s ease-in-out infinite; }
+
+/* 사이드바 활성 표시가 메뉴 사이를 미끄러짐 */
+.nav-indicator { transition: transform 320ms var(--motion-ease-spring), height 320ms var(--motion-ease-out), opacity 200ms; }
 
 /* 움직임 줄이기 설정 존중 */
 @media (prefers-reduced-motion: reduce) {
@@ -130,7 +227,10 @@ input[type="number"] {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
   }
+  .blob-a, .blob-b { animation: none !important; }
+  .blob-a { transform: translate(-50%, 0); }
 }
 
 /* 숫자 정렬 */
@@ -139,4 +239,5 @@ input[type="number"] {
 /* 인쇄는 항상 흰 종이 기준 */
 @media print {
   body { background: #fff !important; color: #000 !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; box-shadow: none !important; }
 }

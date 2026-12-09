@@ -65,7 +65,7 @@ export default async function StoresAdminPage({ searchParams }: { searchParams: 
           <tbody>
             {(stores ?? []).length === 0 && <tr><td colSpan={8} className="py-12 text-center text-gray-400">가맹점이 없습니다.</td></tr>}
             {(stores ?? []).map((s) => (
-              <tr key={s.id} className="border-b border-gray-50 hover:bg-indigo-50/30">
+              <tr key={s.id} className="border-b border-gray-50 hover:bg-brand-50/30">
                 <td className="px-3 py-2.5 font-mono text-xs">{s.store_code}</td>
                 <td className="px-3 py-2.5 font-medium">{s.name}</td>
                 <td className="px-3 py-2.5">{(s.brands as { name?: string } | null)?.name ?? "-"}</td>

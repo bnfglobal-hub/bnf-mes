@@ -12,8 +12,9 @@ export function LoginForm({ demo }: { demo?: React.ReactNode }) {
   return (
     <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-background px-5">
       {/* 배경 그라데이션 */}
-      <div aria-hidden className="pointer-events-none absolute -top-40 left-1/2 h-[480px] w-[880px] -translate-x-1/2 rounded-full bg-gradient-to-r from-indigo-500/25 via-violet-500/20 to-sky-400/20 blur-3xl" />
-      <div className="relative w-full max-w-sm">
+      <div aria-hidden className="blob-a pointer-events-none absolute -top-40 left-1/2 h-[480px] w-[880px] rounded-full bg-gradient-to-r from-brand-500/25 via-brand-300/25 to-amber-300/20 blur-3xl" />
+      <div aria-hidden className="blob-b pointer-events-none absolute -bottom-48 -right-32 h-[420px] w-[520px] rounded-full bg-gradient-to-tr from-blue-600/10 via-brand-400/15 to-transparent blur-3xl" />
+      <div className="stagger relative w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
           <Logo className="scale-125" />
           <p className="mt-5 text-sm text-muted">가맹점 발주 · 출고 · 정산을 한 곳에서</p>
@@ -21,7 +22,7 @@ export function LoginForm({ demo }: { demo?: React.ReactNode }) {
 
         {demo}
 
-        <form action={formAction} className="rounded-2xl border border-border bg-surface/90 p-6 shadow-xl shadow-indigo-500/5 backdrop-blur">
+        <form action={formAction} className="rounded-2xl border border-border bg-surface/90 p-6 shadow-xl shadow-brand-500/10 backdrop-blur">
           <h1 className="mb-5 text-lg font-bold">로그인</h1>
           <div className="mb-4">
             <Label htmlFor="username">아이디 (사업자등록번호)</Label>

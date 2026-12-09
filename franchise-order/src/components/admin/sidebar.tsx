@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -31,29 +31,7 @@ export function AdminSidebar({ items, userName, roleLabel }: { items: NavItem[];
   // 닫을 때도 짧게 빠지는 애니메이션을 보여준 뒤 언마운트
   const close = () => setClosing(true);
 
-  const nav = (
-    <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-3">
-      {items.map((item) => {
-        const Icon = ICONS[item.icon] ?? LayoutDashboard;
-        const active = item.href === "/admin" ? pathname === "/admin" : pathname.startsWith(item.href);
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            onClick={() => open && close()}
-            className={cn(
-              "group relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13.5px] font-medium transition-colors duration-150 ease-out",
-              active ? "bg-primary-light text-primary" : "text-gray-600 hover:bg-gray-100 hover:text-foreground"
-            )}
-          >
-            {active && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-primary" />}
-            <Icon size={17} strokeWidth={active ? 2.3 : 1.9} />
-            {item.label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
+  const nav = <NavList items={items} pathname={pathname} onNavigate={() => open && close()} />;
 
   const user = (
     <div className="flex items-center gap-2.5 border-t border-border px-4 py-3">
@@ -114,5 +92,47 @@ export function AdminSidebar({ items, userName, roleLabel }: { items: NavItem[];
         {user}
       </aside>
     </>
+  );
+}
+
+/** 메뉴 목록. 활성 표시(왼쪽 막대)가 메뉴를 옮길 때 미끄러지듯 이동한다. */
+function NavList({ items, pathname, onNavigate }: { items: NavItem[]; pathname: string; onNavigate: () => void }) {
+  const navRef = useRef<HTMLElement>(null);
+  const barRef = useRef<HTMLSpanElement>(null);
+
+  // DOM 위치만 읽어 막대를 옮긴다 (상태 없이 → 다시 그리기 없음)
+  useLayoutEffect(() => {
+    const nav = navRef.current, bar = barRef.current;
+    if (!nav || !bar) return;
+    const active = nav.querySelector<HTMLElement>("[data-active='true']");
+    if (!active) { bar.style.opacity = "0"; return; }
+    bar.style.opacity = "1";
+    bar.style.height = `${active.offsetHeight - 12}px`;
+    bar.style.transform = `translateY(${active.offsetTop + 6}px)`;
+  }, [pathname]);
+
+  return (
+    <nav ref={navRef} className="relative flex-1 space-y-0.5 overflow-y-auto px-3 py-3">
+      <span ref={barRef} aria-hidden className="nav-indicator pointer-events-none absolute left-3 top-0 z-10 w-[3px] rounded-full bg-primary opacity-0" />
+      {items.map((item) => {
+        const Icon = ICONS[item.icon] ?? LayoutDashboard;
+        const active = item.href === "/admin" ? pathname === "/admin" : pathname.startsWith(item.href);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            data-active={active}
+            onClick={onNavigate}
+            className={cn(
+              "group relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13.5px] font-medium transition-[background-color,color,translate] duration-200 ease-out",
+              active ? "bg-primary-light text-primary" : "text-gray-600 hover:translate-x-0.5 hover:bg-gray-100 hover:text-foreground"
+            )}
+          >
+            <Icon size={17} strokeWidth={active ? 2.3 : 1.9} />
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
   );
 }

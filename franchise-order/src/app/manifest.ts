@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "BNF ORDER — 가맹점 발주 (㈜비엔에프글로벌)",
     start_url: "/app",
     display: "standalone",
-    background_color: "#f6f7fb",
-    theme_color: "#4f46e5",
+    background_color: "#f5f1ed",
+    theme_color: "#d94f1e",
     lang: "ko",
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },

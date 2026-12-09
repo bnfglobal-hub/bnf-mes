@@ -86,9 +86,9 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
                 <tr><td colSpan={8} className="py-14 text-center text-gray-400">조건에 맞는 주문이 없습니다.</td></tr>
               )}
               {(orders ?? []).map((o) => (
-                <tr key={o.id} className="border-b border-gray-50 hover:bg-indigo-50/30">
+                <tr key={o.id} className="border-b border-gray-50 hover:bg-brand-50/30">
                   <td className="px-3 py-2.5">
-                    {o.status === "PENDING" && <input type="checkbox" data-bulk-id={o.id} className="h-4 w-4 accent-indigo-500" />}
+                    {o.status === "PENDING" && <input type="checkbox" data-bulk-id={o.id} className="h-4 w-4 accent-brand-600" />}
                   </td>
                   <td className="px-3 py-2.5">
                     <Link href={`/admin/orders/${o.id}`} className="font-semibold text-primary hover:underline">{o.order_no}</Link>

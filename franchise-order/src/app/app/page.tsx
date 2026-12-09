@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CountUp } from "@/components/motion/count-up";
 import { Bell, ChevronRight, Megaphone, RotateCcw, Clock, Truck, CreditCard } from "lucide-react";
 import { requireFranchise } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -100,10 +101,10 @@ export default async function HomePage() {
 
       {/* 장바구니 현황 */}
       {cartLines.length > 0 && (
-        <Link href="/app/cart" className="mt-3 flex items-center justify-between rounded-2xl border border-indigo-200 bg-surface p-4 active:bg-indigo-50">
+        <Link href="/app/cart" className="lift animate-spring-in mt-3 flex items-center justify-between rounded-2xl border border-brand-200 bg-surface p-4 active:bg-brand-50">
           <span className="text-sm font-medium">장바구니 {cartLines.length}개 상품</span>
           <span className="flex items-center text-[15px] font-bold text-primary">
-            {formatNumber(cartTotal)}원 <ChevronRight size={18} />
+            <CountUp value={cartTotal} suffix="원" /> <ChevronRight size={18} />
           </span>
         </Link>
       )}
@@ -161,15 +162,15 @@ export default async function HomePage() {
 
       {/* 바로가기 */}
       <section className="mb-4 mt-5 grid grid-cols-3 gap-2">
-        <Link href="/app/products?filter=FREQUENT" className="rounded-2xl bg-primary-light p-3.5 active:bg-indigo-100">
+        <Link href="/app/products?filter=FREQUENT" className="lift rounded-2xl bg-primary-light p-3.5 active:scale-[0.97] active:bg-brand-100">
           <p className="text-sm font-bold text-primary">자주 주문</p>
           <p className="mt-0.5 text-xs text-muted">빠른 재주문</p>
         </Link>
-        <Link href="/app/products" className="rounded-2xl bg-gray-50 p-3.5 active:bg-gray-100">
+        <Link href="/app/products" className="lift rounded-2xl bg-gray-50 p-3.5 active:scale-[0.97] active:bg-gray-100">
           <p className="text-sm font-bold">거래 품목</p>
           <p className="mt-0.5 text-xs text-muted">{catalog.length}개 상품</p>
         </Link>
-        <Link href="/app/products?tab=general" className="rounded-2xl bg-gray-50 p-3.5 active:bg-gray-100">
+        <Link href="/app/products?tab=general" className="lift rounded-2xl bg-gray-50 p-3.5 active:scale-[0.97] active:bg-gray-100">
           <p className="text-sm font-bold">공산품</p>
           <p className="mt-0.5 text-xs text-muted">{generalCatalog.length}개 상품</p>
         </Link>
