@@ -1,54 +1,34 @@
-"use client";
+export const dynamic = "force-dynamic";
 
-import { useActionState } from "react";
-import { loginAction, type LoginState } from "./actions";
-import { Button } from "@/components/ui/button";
-import { Input, Label } from "@/components/ui/input";
-import { Logo } from "@/components/ui/logo";
+import { LoginForm } from "./login-form";
+import { demoLoginAction } from "./demo-actions";
+import { DEMO_PORTALS, isDemoLoginEnabled, type DemoPortal } from "@/lib/demo";
+
+const ICONS: Record<DemoPortal, string> = { store: "🏪", logistics: "🚚", brand: "🏢" };
 
 export default function LoginPage() {
-  const [state, formAction, pending] = useActionState<LoginState, FormData>(loginAction, {});
-
-  return (
-    <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-background px-5">
-      {/* 배경 그라데이션 */}
-      <div aria-hidden className="pointer-events-none absolute -top-40 left-1/2 h-[480px] w-[880px] -translate-x-1/2 rounded-full bg-gradient-to-r from-indigo-500/25 via-violet-500/20 to-sky-400/20 blur-3xl" />
-      <div className="relative w-full max-w-sm">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <Logo className="scale-125" />
-          <p className="mt-5 text-sm text-muted">가맹점 발주 · 출고 · 정산을 한 곳에서</p>
-        </div>
-
-        <form action={formAction} className="rounded-2xl border border-border bg-surface/90 p-6 shadow-xl shadow-indigo-500/5 backdrop-blur">
-          <h1 className="mb-5 text-lg font-bold">로그인</h1>
-          <div className="mb-4">
-            <Label htmlFor="username">아이디 (사업자등록번호)</Label>
-            <Input
-              id="username" name="username" autoComplete="username" autoCapitalize="none"
-              placeholder="사업자등록번호 (숫자만)" required minLength={2} maxLength={30}
-            />
-            <p className="mt-1 text-xs text-gray-400">하이픈(-) 없이 숫자만 입력해도 됩니다.</p>
-          </div>
-          <div className="mb-5">
-            <Label htmlFor="password">비밀번호</Label>
-            <Input
-              id="password" name="password" type="password" autoComplete="current-password"
-              placeholder="비밀번호" required minLength={4} maxLength={100}
-            />
-          </div>
-          {state.error && (
-            <p className="mb-4 rounded-lg bg-red-50 px-3 py-2.5 text-sm text-danger">{state.error}</p>
-          )}
-          <Button type="submit" size="lg" className="w-full" disabled={pending}>
-            {pending ? "로그인 중..." : "로그인"}
-          </Button>
-        </form>
-
-        <p className="mt-6 text-center text-xs text-muted">
-          계정이 없거나 비밀번호를 잊으셨다면 본사 담당자에게 문의해주세요.
-        </p>
-        <p className="mt-2 text-center text-[11px] text-gray-400">© ㈜비엔에프글로벌 · BNF ORDER</p>
+  const demo = isDemoLoginEnabled() ? (
+    <section className="mb-5 rounded-2xl border border-amber-300/60 bg-amber-50/80 p-4 dark:bg-amber-400/10">
+      <p className="mb-3 text-center text-xs font-semibold text-amber-700 dark:text-amber-300">
+        테스트 버전 · 버튼을 누르면 바로 들어가 볼 수 있어요
+      </p>
+      <div className="grid grid-cols-3 gap-2">
+        {(Object.keys(DEMO_PORTALS) as DemoPortal[]).map((key) => (
+          <form key={key} action={demoLoginAction}>
+            <input type="hidden" name="portal" value={key} />
+            <button
+              type="submit"
+              className="flex h-full w-full flex-col items-center gap-1 rounded-xl border border-border bg-surface px-2 py-3 text-center shadow-sm transition-transform hover:border-indigo-300 active:scale-[0.97]"
+            >
+              <span className="text-2xl" aria-hidden>{ICONS[key]}</span>
+              <span className="text-sm font-bold">{DEMO_PORTALS[key].label}</span>
+              <span className="text-[11px] leading-tight text-muted">{DEMO_PORTALS[key].desc}</span>
+            </button>
+          </form>
+        ))}
       </div>
-    </main>
-  );
+    </section>
+  ) : null;
+
+  return <LoginForm demo={demo} />;
 }

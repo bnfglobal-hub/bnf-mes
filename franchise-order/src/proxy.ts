@@ -36,7 +36,8 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if (user && path === "/login") {
+  // 테스트 모드에선 로그인 상태에서도 로그인 화면(포털 바로가기)을 열 수 있게 둔다
+  if (user && path === "/login" && process.env.DEMO_LOGIN_ENABLED !== "true") {
     const url = request.nextUrl.clone();
     url.pathname = "/";
     url.search = "";
