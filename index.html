@@ -25000,19 +25000,39 @@ function pcTemplate(name){
   return {cells:C,merges:[[0,1,0,4]],cw:{0:62,1:118,2:62,3:66,4:66,5:62,6:70,7:70}};
 }
 /* 목록용 요약 — 시트에서 '견적가'·'마진'(·'원가') 글자 칸 오른쪽의 첫 숫자를 읽는다 */
+/* 목록용 요약 — 시트 모양이 제품마다 달라도 자동으로 읽는다 (2026-12-09)
+   1) 견적가: '견적가'가 들어간 글자 칸(예: 최종 견적가) 오른쪽 첫 숫자(옆의 인건비 계산표 숫자는 무시) → 그 숫자가 있는 열 = 단가 열
+   2) 개당 마진: '마진' 줄들 중 단가 열 값이 견적가보다 작은 첫 값
+   3) 개당 원가 = 견적가 − 개당 마진 (견적가가 없으면 '원가' 글자 칸)
+   4) 1일 생산량·1일 마진: 마진 줄 숫자 중 (큰 값 ≈ 개당 마진 × 작은 값) 짝을 찾음 — 1,000,000 = 200 × 5,000 / 2,098,109 = 262 × 8,000
+      '1일 생산량'·'1일 마진' 글자 칸이 있으면 그 값 우선 */
 function pcSum(s,calc){
-  let q=null,m=null,cost=null,qty=null,day=null,mSeen=0;const cells=s.cells||{};
-  const keys=Object.keys(cells).map(a=>({a,p:ssParseA(a)})).filter(x=>x.p).sort((x,y)=>x.p.r-y.p.r||x.p.c-y.p.c);
-  const rightNums=(r,c)=>{const o=[];for(let k=c+1;k<=c+8;k++){const v=calc.val(s,r,k);if(typeof v==='number')o.push(v);}return o;};
-  const rightNum=(r,c)=>{const o=rightNums(r,c);return o.length?o[0]:null;};
-  keys.forEach(({a,p})=>{const t=String(cells[a].v==null?'':cells[a].v).replace(/\s/g,'');
-    if(q==null&&/^(견적가|판매가|납품가|단가\(견적\))$/.test(t))q=rightNum(p.r,p.c);
-    else if(/^마진$/.test(t)){mSeen++;if(mSeen===1)m=rightNum(p.r,p.c);else if(mSeen===2){const o=rightNums(p.r,p.c);/* 두 번째 '마진' 줄 = 일 생산량 × 개당 마진 = 1일 마진 */if(o.length>=2){if(qty==null)qty=o[0];day=o[o.length-1];}else if(o.length===1)day=o[0];}}
-    else if(qty==null&&/^(1일|일)?생산량(\(개\))?$/.test(t))qty=rightNum(p.r,p.c);
-    else if(day==null&&/^(1일|일)마진$/.test(t))day=rightNum(p.r,p.c);
-    else if(cost==null&&/^(총원가|원가|원가합계|제조원가)$/.test(t))cost=rightNum(p.r,p.c);});
-  if(cost==null&&q!=null&&m!=null)cost=q-m;
-  if(m==null&&q!=null&&cost!=null)m=q-cost;
+  const cells=s.cells||{};
+  const labels=[];
+  Object.keys(cells).forEach(a=>{const p=ssParseA(a);if(!p)return;const v=calc.val(s,p.r,p.c);if(typeof v==='string')labels.push({r:p.r,c:p.c,t:v.replace(/s/g,'')});});
+  labels.sort((x,y)=>x.r-y.r||x.c-y.c);
+  const nums=(r,c)=>{const o=[];for(let k=c+1;k<=c+12;k++){const v=calc.val(s,r,k);if(typeof v==='number')o.push({c:k,v});}return o;};
+  const near=(a,b)=>Math.abs(a-b)<=Math.max(1e-6,Math.abs(b)*1e-6);
+  let q=null,qc=null,m=null,cost=null,qty=null,day=null;
+  const ql=labels.find(l=>/(견적가|판매가|납품가|공급가)/.test(l.t));
+  if(ql){const o=nums(ql.r,ql.c);if(o.length){q=o[0].v;qc=o[0].c;}}
+  const ml=labels.filter(l=>/^(개당)?마진(금액)?$/.test(l.t));
+  ml.forEach(l=>{if(m!=null)return;
+    const o=nums(l.r,l.c);if(!o.length)return;
+    const at=qc!=null?o.find(x=>x.c===qc):null;
+    const cand=at||o[o.length-1];
+    if(q==null||Math.abs(cand.v)<Math.abs(q))m=cand.v;});
+  const lq=labels.find(l=>/^(1일|일)?생산량((개))?$/.test(l.t)),ld=labels.find(l=>/^(1일|일)마진$/.test(l.t));
+  if(lq){const o=nums(lq.r,lq.c);if(o.length)qty=o[0].v;}
+  if(ld){const o=nums(ld.r,ld.c);if(o.length)day=o[o.length-1].v;}
+  if(m!=null&&(qty==null||day==null)){
+    ml.forEach(l=>{if(qty!=null&&day!=null)return;const o=nums(l.r,l.c).map(x=>x.v);
+      for(const big of o)for(const small of o){if(big===small||small<=1||!Number.isFinite(big))continue;
+        if(near(big,m*small)){if(qty==null)qty=small;if(day==null)day=big;return;}}});
+  }
+  if(q!=null&&m!=null)cost=q-m;
+  else{const cl=labels.find(l=>/^(총원가|원가|원가합계|제조원가|개당원가)$/.test(l.t));if(cl){const o=nums(cl.r,cl.c);if(o.length)cost=o[o.length-1].v;}
+    if(m==null&&q!=null&&cost!=null)m=q-cost;}
   if(day==null&&qty!=null&&m!=null)day=m*qty;
   return {q,m,cost,qty,day,rate:q&&m!=null?m/q*100:null};
 }
@@ -25021,12 +25041,152 @@ const SS_FC=['','#C00000','#0070C0','#00B050','#7F7F7F'];
 const SS_FMTS=[['g','일반'],['c0','쉼표 (1,000)'],['c2','쉼표 소수2'],['f1','소수 1자리'],['f2','소수 2자리'],['f3','소수 3자리'],['p0','백분율'],['p1','백분율 소수1']];
 const SS_DEFW=64,SS_RH=21,SS_HW=40;
 
+/* ── 캡처 → 엑셀 시트 (2026-12-09) ──
+   1) ask-gpt(제미나이)가 사진 속 표를 칸 위치 그대로 값만 읽는다
+   2) pcFromGrid가 숫자 관계를 따져 엑셀 수식을 되살린다
+      같은 줄 곱/나눗셈(=C4*D4, =E14/F14) · 위 칸 합계(=SUM) · 위 두 칸 더하기/빼기(=E32-E31) · 같은 열 곱/나눗셈(=J21*J20) · 같은 값 참조(=E16)
+      되살린 수식은 다시 계산해 화면 숫자와 맞을 때만 남긴다 */
+const PC_CAP_SYS='너는 엑셀 표 캡처 사진을 칸 단위로 그대로 옮겨 적는 도구다. 계산하거나 고치지 말고 보이는 글자·숫자만 옮긴다.\n'+
+'규칙:\n- 표를 행·열 위치 그대로 2차원 배열(rows)로 출력. 빈 칸은 "" 로 자리를 지킨다(열이 밀리면 안 됨).\n'+
+'- 사진에 엑셀 열 머리글(A,B,C…)과 행 번호(1,2,3…)가 보이면 머리글·행 번호 자체는 넣지 말고, 첫 칸의 실제 위치를 startCol(예:"B")·startRow(예:2)로 알려라. 안 보이면 startCol "A", startRow 1.\n'+
+'- 숫자는 화면 그대로(천 단위 쉼표는 빼고, 소수점 자릿수는 그대로). 단위가 붙은 값(10g 등)은 글자 그대로.\n'+
+'- 칸 안의 글자가 잘려 보이면 보이는 만큼만.\n'+
+'- 표 제목이나 제품명이 보이면 name, 없으면 "".\n'+
+'JSON만 출력: {"name":"","startCol":"A","startRow":1,"rows":[["",""],["",""]]}';
+function pcFromGrid(rows,r0,c0,fixDay){
+  const cells={},num={},dec={},isTxt={};
+  const K=(r,c)=>r+'_'+c;
+  let maxC=0;
+  rows.forEach((row,i)=>(row||[]).forEach((x,j)=>{
+    const raw=String(x==null?'':x).trim();if(!raw)return;
+    const r=r0+i,c=c0+j;if(c>maxC)maxC=c;
+    const n=ssToNum(raw.replace(/,/g,''));
+    cells[ssA(r,c)]={v:n!=null?String(n):raw};
+    if(n!=null){num[K(r,c)]=n;const m=/\.(\d+)/.exec(raw.replace(/,/g,''));dec[K(r,c)]=m?m[1].length:0;}else isTxt[K(r,c)]=1;
+  }));
+  const R1=r0+rows.length-1;
+  const tol=(r,c)=>0.5*Math.pow(10,-(dec[K(r,c)]||0))*1.05+1e-9;
+  const ok=(r,c,x)=>Number.isFinite(x)&&Math.abs(x-num[K(r,c)])<=tol(r,c)&&!(num[K(r,c)]===0);
+  const A=(r,c)=>ssA(r,c);
+  const has=(r,c)=>num[K(r,c)]!==undefined;
+  const formula={};
+  const trivial=v=>v===0||v===1;
+  for(let r=r0;r<=R1;r++)for(let c=c0;c<=maxC;c++){
+    if(!has(r,c))continue;const v=num[K(r,c)];let f=null;
+    /* 1) 같은 줄 왼쪽 두 칸 곱·나눗셈 (가까운 칸 우선) */
+    const left=[];for(let k=c-1;k>=c0;k--)if(has(r,k))left.push(k);
+    for(let i=0;i<left.length&&!f;i++)for(let j=i+1;j<left.length&&!f;j++){
+      const a=left[j],b=left[i],x=num[K(r,a)],y=num[K(r,b)];
+      if(!trivial(x)&&!trivial(y)&&ok(r,c,x*y))f='='+A(r,a)+'*'+A(r,b);
+      else if(!trivial(y)&&ok(r,c,x/y))f='='+A(r,a)+'/'+A(r,b);
+      else if(!trivial(x)&&ok(r,c,y/x))f='='+A(r,b)+'/'+A(r,a);
+    }
+    /* 2) 위 칸들 합계 (빈 칸은 건너뛰고 글자를 만나면 멈춤) */
+    if(!f){let s=0,cnt=0;for(let k=r-1;k>=r0&&k>=r-40;k--){if(isTxt[K(k,c)])break;if(has(k,c)){s+=num[K(k,c)];cnt++;if(cnt>=2&&ok(r,c,s)){f='=SUM('+A(k,c)+':'+A(r-1,c)+')';break;}}}}
+    /* 3) 바로 위 가까운 칸끼리 더하기·빼기·곱·나눗셈 (4줄 안, 우연히 맞는 먼 칸은 제외) */
+    if(!f){const up=[];for(let k=r-1;k>=r0&&k>=r-4;k--){if(isTxt[K(k,c)])break;if(has(k,c))up.push(k);}up.length=Math.min(up.length,3);
+      for(let i=0;i<up.length&&!f;i++)for(let j=i+1;j<up.length&&!f;j++){const a=up[i],b=up[j],x=num[K(a,c)],y=num[K(b,c)];
+        if(ok(r,c,x+y))f='='+A(a,c)+'+'+A(b,c);else if(ok(r,c,x-y))f='='+A(a,c)+'-'+A(b,c);else if(ok(r,c,y-x))f='='+A(b,c)+'-'+A(a,c);
+        else if(!trivial(x)&&!trivial(y)&&ok(r,c,x*y))f='='+A(a,c)+'*'+A(b,c);
+        else if(!trivial(x)&&ok(r,c,y/x))f='='+A(b,c)+'/'+A(a,c);else if(!trivial(y)&&ok(r,c,x/y))f='='+A(a,c)+'/'+A(b,c);}}
+    if(f)formula[K(r,c)]=f;
+  }
+  /* 4) 다른 칸과 같은 값(소수이거나 10 이상, 딱 한 곳만 같을 때) → 그 칸 참조 */
+  for(let r=r0;r<=R1;r++)for(let c=c0;c<=maxC;c++){
+    if(!has(r,c)||formula[K(r,c)])continue;const v=num[K(r,c)];
+    if(Number.isInteger(v)&&Math.abs(v)<10)continue;
+    const same=Object.keys(num).filter(k=>k!==K(r,c)&&Math.abs(num[k]-v)<=Math.max(tol(r,c),1e-9));
+    if(same.length!==1)continue;
+    const[sr,sc]=same[0].split('_').map(Number);
+    if(!formula[same[0]])continue; /* 계산된 값(수식 칸)을 옮겨 쓴 경우만 */
+    if(String(formula[same[0]]).indexOf(A(r,c))>=0)continue;
+    formula[K(r,c)]='='+A(sr,sc);
+  }
+  Object.keys(formula).forEach(k=>{const[r,c]=k.split('_').map(Number);cells[ssA(r,c)]={v:formula[k]};});
+  /* 다시 계산해 보이는 숫자와 다르면 수식을 버리고 숫자로 되돌림 */
+  for(let pass=0;pass<3;pass++){
+    const sh={id:'cap',name:'cap',cells};const calc=ssMakeCalc([sh],fixDay||0);let bad=0;
+    Object.keys(formula).forEach(k=>{const[r,c]=k.split('_').map(Number);const a=ssA(r,c);if(!cells[a]||String(cells[a].v)[0]!=='=')return;
+      const v=calc.val(sh,r,c);if(typeof v!=='number'||Math.abs(v-num[k])>tol(r,c)*2+Math.abs(num[k])*1e-6){cells[a]={v:String(num[k])};bad++;}});
+    if(!bad)break;
+  }
+  /* 열 너비: 글자 길이에 맞춤 */
+  const cw={};Object.keys(cells).forEach(a=>{const p=ssParseA(a);if(!p||String(cells[a].v)[0]==='=')return;const t=String(cells[a].v);let w=0;for(const ch of t)w+=/[ㄱ-힣]/.test(ch)?13:7.5;w=Math.round(Math.min(220,Math.max(SS_DEFW,w+10)));if(!cw[p.c]||cw[p.c]<w)cw[p.c]=w;});
+  return {cells,cw,merges:[],formulas:Object.keys(formula).filter(k=>{const[r,c]=k.split('_').map(Number);const x=cells[ssA(r,c)];return x&&String(x.v)[0]==='=';}).length};
+}
+function PcCapture({status,fixDay,onDone,onClose}){
+  const[imgs,setImgs]=useState([]);
+  const[name,setName]=useState('');
+  const[busy,setBusy]=useState(false);
+  const[err,setErr]=useState('');
+  const fileRef=useRef(null);
+  const addFiles=async fl=>{
+    const files=Array.from(fl||[]).filter(f=>f&&/^image\//.test(f.type||''));
+    for(const f of files){
+      if(f.size>15*1024*1024){alert('"'+f.name+'" 은(는) 15MB를 넘습니다.');continue;}
+      const data=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(f);});
+      setImgs(p=>[...p,{data,mime:f.type||'image/png',url:URL.createObjectURL(f)}]);
+    }
+  };
+  useEffect(()=>{
+    const h=e=>{const it=[...((e.clipboardData&&e.clipboardData.items)||[])].filter(x=>x.kind==='file'&&/^image\//.test(x.type));
+      if(it.length){e.preventDefault();e.stopPropagation();addFiles(it.map(x=>x.getAsFile()));}};
+    window.addEventListener('paste',h,true);return()=>window.removeEventListener('paste',h,true);
+  },[]);
+  const run=async()=>{
+    if(!imgs.length){alert('표를 캡처한 사진을 붙여넣어(Ctrl+V) 주세요.');return;}
+    setBusy(true);setErr('');
+    try{
+      let tok=SB_KEY;try{const{data}=await sbClient.auth.getSession();if(data&&data.session)tok=data.session.access_token;}catch(e){}
+      const ctl=new AbortController();const tm=setTimeout(()=>ctl.abort(),150000);
+      let r;try{r=await fetch(SB_URL+'/functions/v1/ask-gpt',{method:'POST',signal:ctl.signal,
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok,'apikey':SB_KEY},
+        body:JSON.stringify({json:true,maxTokens:8000,messages:[{role:'system',content:PC_CAP_SYS},
+          {role:'user',content:'이 엑셀 표 캡처를 칸 위치 그대로 옮겨줘.',images:imgs.map(x=>({data:x.data,mime:x.mime}))}]})});}
+      finally{clearTimeout(tm);}
+      const j=await r.json();
+      if(j.error)throw new Error(/429/.test(String(j.msg||j.error))?'AI 무료 사용량이 잠시 찼습니다. 1분 뒤 다시 시도해 주세요.':(j.msg||j.error));
+      let o;try{o=JSON.parse(String(j.reply||'').replace(/^```(json)?|```$/g,'').trim());}catch(e){throw new Error('AI 답을 읽지 못했습니다. 다시 시도해 주세요.');}
+      const rows=(o&&Array.isArray(o.rows)?o.rows:[]).map(x=>Array.isArray(x)?x:[]);
+      if(!rows.some(x=>x.some(v=>String(v||'').trim())))throw new Error('표를 찾지 못했습니다. 사진이 잘 보이는지 확인해 주세요.');
+      const sc=/^[A-Za-z]{1,2}$/.test(String(o.startCol||''))?ssColIdx(o.startCol):0;
+      const sr=Math.max(0,(parseInt(o.startRow,10)||1)-1);
+      const g=pcFromGrid(rows,sr,sc,fixDay);
+      onDone({name:(name.trim()||String(o.name||'').trim()||'캡처 '+new Date().toLocaleDateString('ko-KR')),cells:g.cells,cw:g.cw,merges:g.merges},g.formulas);
+    }catch(e){setErr(e.name==='AbortError'?'시간이 너무 오래 걸려 멈췄습니다. 다시 시도해 주세요.':String(e.message||e));}
+    setBusy(false);
+  };
+  return R('div',{onMouseDown:e=>{if(e.target===e.currentTarget&&!busy)onClose();},style:{position:'fixed',inset:0,background:'rgba(0,0,0,.45)',zIndex:900,display:'flex',alignItems:'center',justifyContent:'center',padding:16}},
+    R('div',{className:'card',onDragOver:e=>e.preventDefault(),onDrop:e=>{e.preventDefault();addFiles(e.dataTransfer.files);},
+      style:{width:'min(560px,100%)',maxHeight:'90vh',overflow:'auto',padding:'18px 18px 16px'}},
+      R('div',{style:{display:'flex',alignItems:'center',marginBottom:4}},
+        R('div',{style:{fontWeight:800,fontSize:16}},'📷 캡처로 원가표 만들기'),
+        R('button',{onClick:onClose,disabled:busy,style:{marginLeft:'auto',border:'none',background:'none',fontSize:18,cursor:'pointer',color:'var(--tm)'},'aria-label':'닫기'},'✕')),
+      R('div',{style:{fontSize:12.5,color:'var(--tm)',lineHeight:1.6}},'엑셀 원가표를 캡처해서 ',R('b',null,'Ctrl+V'),'로 붙여넣으세요. 숫자를 읽고 곱하기·나누기·합계 관계를 찾아 엑셀 수식으로 되살린 시트를 "'+PC_ST[status]+'"에 만듭니다.'),
+      R('div',{onClick:()=>fileRef.current&&fileRef.current.click(),
+        style:{marginTop:12,border:'2px dashed var(--bd,#D1D5DB)',borderRadius:12,minHeight:130,display:'flex',flexWrap:'wrap',gap:8,alignItems:'center',justifyContent:'center',padding:10,cursor:'pointer',background:'var(--bg3,#FAFAFA)'}},
+        imgs.length?imgs.map((x,i)=>R('div',{key:i,style:{position:'relative'}},
+            R('img',{src:x.url,alt:'캡처 '+(i+1),style:{maxWidth:240,maxHeight:180,borderRadius:8,border:'1px solid #E5E7EB',display:'block'}}),
+            R('button',{onClick:e=>{e.stopPropagation();setImgs(p=>p.filter((_,j)=>j!==i));},'aria-label':'사진 빼기',
+              style:{position:'absolute',top:-8,right:-8,width:24,height:24,borderRadius:12,border:'none',background:'#111',color:'#fff',cursor:'pointer',fontSize:12}},'✕')))
+          :R('div',{style:{textAlign:'center',color:'var(--tm)',fontSize:13,lineHeight:1.7}},'여기에 ',R('b',null,'Ctrl+V'),' (캡처 붙여넣기)',R('br'),'또는 눌러서 사진 고르기 · 끌어다 놓기')),
+      R('input',{ref:fileRef,type:'file',accept:'image/*',multiple:true,style:{display:'none'},onChange:e=>{addFiles(e.target.files);e.target.value='';}}),
+      R('label',{style:{display:'block',marginTop:12,fontSize:12.5,color:'var(--tm)'}},'제품 이름 (비우면 사진의 제목으로)',
+        R('input',{value:name,onChange:e=>setName(e.target.value),placeholder:'예: 한만두 합포장',
+          style:{display:'block',width:'100%',marginTop:4,border:'1px solid var(--bd,#E5E7EB)',borderRadius:8,padding:'9px 10px',font:'inherit',fontSize:16,boxSizing:'border-box'}})),
+      err?R('div',{style:{marginTop:10,color:'#B91C1C',fontSize:13}},err):null,
+      R('div',{style:{display:'flex',gap:8,marginTop:14,justifyContent:'flex-end'}},
+        R('button',{className:'btn bw',onClick:onClose,disabled:busy},'취소'),
+        R('button',{className:'btn bp',onClick:run,disabled:busy||!imgs.length},busy?'읽는 중… (20~60초)':'시트 만들기'))));
+}
+
 function PageProdCost({user}){
   const[book,setBook]=useState(null);
   const[fixDay,setFixDay]=useState(0);
   const[tab,setTab]=useState('prod');
   const[view,setView]=useState('list'); /* list: 제품 목록 먼저 · sheet: 엑셀 시트 */
   const[dropOn,setDropOn]=useState('');
+  const[capFor,setCapFor]=useState(''); /* 📷 캡처로 만들기 팝업이 열린 구역 */
   const[sid,setSid]=useState('');
   const[sel,setSel]=useState({r:0,c:0,r2:0,c2:0});
   const[edit,setEdit]=useState(null);
@@ -25252,6 +25412,9 @@ function PageProdCost({user}){
     change(b=>{b.sheets.forEach(o=>Object.keys(o.cells).forEach(a=>{const cell=o.cells[a];if(cell.v!=null&&String(cell.v)[0]==='=')cell.v='='+ssMapRefs(String(cell.v).slice(1),x=>x.sh&&String(x.sh).toLowerCase()===old?{...x,sh:name}:x);}));
       const s=curSheet(b);s.name=name;
       const t=s.cells.B1;if(t&&t.v===sh.name)t.v=name;});};
+  const addCaptured=(status,g,nf)=>{const s={id:pcId('s'),name:uniqName(g.name),status,at:now2(),cells:g.cells,merges:g.merges||[],cw:g.cw||{}};
+    commit();change(b=>{b.sheets.push(s);});setCapFor('');setTab(status);setSid(s.id);setSel({r:0,c:0,r2:0,c2:0});setView('sheet');
+    setTimeout(()=>alert('캡처에서 시트를 만들었습니다.\n수식 '+nf+'개를 되살렸습니다(곱·나눗셈·합계). 사진과 숫자가 맞는지 한 번 확인해 주세요.'),50);};
   const dupSheet=()=>{setTabMenu(null);if(!sh)return;const s=JSON.parse(JSON.stringify(sh));s.id=pcId('s');s.name=uniqName(sh.name+' 복사');change(b=>{const i=b.sheets.findIndex(x=>x.id===sh.id);b.sheets.splice(i+1,0,s);});setSid(s.id);};
   const moveSheet=()=>{setTabMenu(null);if(!sh)return;const to=tab==='prod'?'dev':'prod';change(b=>{curSheet(b).status=to;});setTab(to);setSid(sh.id);};
   const delSheet=()=>{setTabMenu(null);if(!sh)return;if(!confirm('"'+sh.name+'" 시트를 지울까요?\n(지운 직후에는 Ctrl+Z로 되돌릴 수 있습니다)'))return;change(b=>{b.sheets=b.sheets.filter(x=>x.id!==sh.id);});setSid('');setView('list');};
@@ -25581,6 +25744,7 @@ function PageProdCost({user}){
           R('div',{style:{marginLeft:'auto',display:'flex',gap:6,flexWrap:'wrap'}},
             R('label',{className:'btn bp btn-sm',style:{cursor:'pointer'}},'📂 엑셀 올리기',
               R('input',{type:'file',accept:'.xlsx,.xls,.xlsm',style:{display:'none'},onChange:e=>{const f=e.target.files&&e.target.files[0];e.target.value='';importXlsx(f,k);}})),
+            R('button',{className:'btn bw btn-sm',onClick:()=>setCapFor(k)},'📷 캡처로 만들기'),
             R('button',{className:'btn bw btn-sm',onClick:()=>addSheet('tpl',k)},'＋ 양식으로 새 제품'))),
         ls.length?R('div',{style:{overflowX:'auto'}},R('table',{style:{minWidth:760}},
           R('thead',null,R('tr',null,R('th',null,'제품'),R('th',{style:thS},'1일 생산량'),R('th',{style:thS},'개당 원가'),R('th',{style:thS},'견적가'),R('th',{style:thS},'마진'),R('th',{style:thS},'마진율'),R('th',{style:thS},'1일 마진'),R('th',{style:{...thS,width:100}},'수정'))),
@@ -25603,6 +25767,7 @@ function PageProdCost({user}){
           R('div',{style:{fontSize:11,color:'var(--tm)',marginTop:2}},'제품을 누르면 엑셀 시트가 열립니다 · 엑셀 파일은 올리자마자 바로 열림 · 고정비(FIXCOST) = 하루 '+Math.round(fixDay).toLocaleString('ko-KR')+'원')),
         R('span',{style:{marginLeft:'auto',fontSize:12,color:sv.st==='err'?'#B91C1C':sv.st==='dirty'||sv.st==='saving'?'#B45309':'#15803D'}},svTxt)),
       section('prod'),section('dev'),
+      capFor?R(PcCapture,{status:capFor,fixDay,onClose:()=>setCapFor(''),onDone:(g,nf)=>addCaptured(capFor,g,nf)}):null,
       R('div',{style:{height:30}}));
   }
   return R('div',{className:'pg fa',style:{maxWidth:'none'}},    R('div',{className:'pg-hdr',style:{flexWrap:'wrap',gap:8}},
