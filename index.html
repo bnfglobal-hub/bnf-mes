@@ -24999,6 +24999,19 @@ function pcTemplate(name){
   put('B34','마진');put('D34','=$H$31');put('E34','=E33*D34');
   return {cells:C,merges:[[0,1,0,4]],cw:{0:62,1:118,2:62,3:66,4:66,5:62,6:70,7:70}};
 }
+/* 목록용 요약 — 시트에서 '견적가'·'마진'(·'원가') 글자 칸 오른쪽의 첫 숫자를 읽는다 */
+function pcSum(s,calc){
+  let q=null,m=null,cost=null;const cells=s.cells||{};
+  const keys=Object.keys(cells).map(a=>({a,p:ssParseA(a)})).filter(x=>x.p).sort((x,y)=>x.p.r-y.p.r||x.p.c-y.p.c);
+  const rightNum=(r,c)=>{for(let k=c+1;k<=c+8;k++){const v=calc.val(s,r,k);if(typeof v==='number')return v;}return null;};
+  keys.forEach(({a,p})=>{const t=String(cells[a].v==null?'':cells[a].v).replace(/\s/g,'');
+    if(q==null&&/^(견적가|판매가|납품가|단가\(견적\))$/.test(t))q=rightNum(p.r,p.c);
+    else if(m==null&&/^마진$/.test(t))m=rightNum(p.r,p.c);
+    else if(cost==null&&/^(총원가|원가|원가합계|제조원가)$/.test(t))cost=rightNum(p.r,p.c);});
+  if(cost==null&&q!=null&&m!=null)cost=q-m;
+  if(m==null&&q!=null&&cost!=null)m=q-cost;
+  return {q,m,cost,rate:q&&m!=null?m/q*100:null};
+}
 const SS_FILL=['','#FFF2CC','#E2EFDA','#DDEBF7','#FCE4D6','#EDEDED','#FFC7CE'];
 const SS_FC=['','#C00000','#0070C0','#00B050','#7F7F7F'];
 const SS_FMTS=[['g','일반'],['c0','쉼표 (1,000)'],['c2','쉼표 소수2'],['f1','소수 1자리'],['f2','소수 2자리'],['f3','소수 3자리'],['p0','백분율'],['p1','백분율 소수1']];
@@ -25008,6 +25021,8 @@ function PageProdCost({user}){
   const[book,setBook]=useState(null);
   const[fixDay,setFixDay]=useState(0);
   const[tab,setTab]=useState('prod');
+  const[view,setView]=useState('list'); /* list: 제품 목록 먼저 · sheet: 엑셀 시트 */
+  const[dropOn,setDropOn]=useState('');
   const[sid,setSid]=useState('');
   const[sel,setSel]=useState({r:0,c:0,r2:0,c2:0});
   const[edit,setEdit]=useState(null);
@@ -25046,7 +25061,7 @@ function PageProdCost({user}){
     const cur=bookRef.current;
     if(!noHist){hist.current.u.push(JSON.stringify(cur.sheets));if(hist.current.u.length>150)hist.current.u.shift();hist.current.r=[];}
     const nb={...cur,sheets:JSON.parse(JSON.stringify(cur.sheets))};
-    fn(nb);bookRef.current=nb;setBook(nb);schedule();
+    fn(nb);if(sh&&view==='sheet'){const t=nb.sheets.find(x=>x.id===sh.id);if(t)t.at=now2();}bookRef.current=nb;setBook(nb);schedule();
   };
   const undo=()=>{const h=hist.current;if(!h.u.length)return;h.r.push(JSON.stringify(bookRef.current.sheets));const nb={...bookRef.current,sheets:JSON.parse(h.u.pop())};bookRef.current=nb;setBook(nb);schedule();};
   const redo=()=>{const h=hist.current;if(!h.r.length)return;h.u.push(JSON.stringify(bookRef.current.sheets));const nb={...bookRef.current,sheets:JSON.parse(h.r.pop())};bookRef.current=nb;setBook(nb);schedule();};
@@ -25219,14 +25234,14 @@ function PageProdCost({user}){
 
   /* ── 시트(제품) 관리 ── */
   const uniqName=(base,skipId)=>{let n=base||'새 제품',i=2;const has=x=>sheets.some(s=>s.id!==skipId&&String(s.name).toLowerCase()===x.toLowerCase());while(has(n))n=(base||'새 제품')+' ('+(i++)+')';return n;};
-  const addSheet=kind=>{
-    setTabMenu(null);
+  const addSheet=(kind,status)=>{
+    setTabMenu(null);const stt=status||tab;
     const nm=prompt('제품 이름 (시트 이름)',kind==='blank'?'새 시트':'새 제품');if(nm==null)return;
     const name=uniqName(nm.trim()||'새 제품');
     const t=kind==='blank'?{cells:{},merges:[],cw:{}}:pcTemplate(name);
-    const s={id:pcId('s'),name,status:tab,...t};
+    const s={id:pcId('s'),name,status:stt,at:now2(),...t};
     if(!bookRef.current)return;
-    commit();change(b=>{b.sheets.push(s);});setSid(s.id);setSel({r:0,c:0,r2:0,c2:0});
+    commit();change(b=>{b.sheets.push(s);});setTab(stt);setSid(s.id);setSel({r:0,c:0,r2:0,c2:0});setView('sheet');
   };
   const renameSheet=()=>{setTabMenu(null);if(!sh)return;const nm=prompt('시트 이름',sh.name);if(nm==null||!nm.trim()||nm.trim()===sh.name)return;
     const name=uniqName(nm.trim(),sh.id);const old=String(sh.name||'').toLowerCase();
@@ -25235,13 +25250,15 @@ function PageProdCost({user}){
       const t=s.cells.B1;if(t&&t.v===sh.name)t.v=name;});};
   const dupSheet=()=>{setTabMenu(null);if(!sh)return;const s=JSON.parse(JSON.stringify(sh));s.id=pcId('s');s.name=uniqName(sh.name+' 복사');change(b=>{const i=b.sheets.findIndex(x=>x.id===sh.id);b.sheets.splice(i+1,0,s);});setSid(s.id);};
   const moveSheet=()=>{setTabMenu(null);if(!sh)return;const to=tab==='prod'?'dev':'prod';change(b=>{curSheet(b).status=to;});setTab(to);setSid(sh.id);};
-  const delSheet=()=>{setTabMenu(null);if(!sh)return;if(!confirm('"'+sh.name+'" 시트를 지울까요?\n(지운 직후에는 Ctrl+Z로 되돌릴 수 있습니다)'))return;change(b=>{b.sheets=b.sheets.filter(x=>x.id!==sh.id);});setSid('');};
+  const delSheet=()=>{setTabMenu(null);if(!sh)return;if(!confirm('"'+sh.name+'" 시트를 지울까요?\n(지운 직후에는 Ctrl+Z로 되돌릴 수 있습니다)'))return;change(b=>{b.sheets=b.sheets.filter(x=>x.id!==sh.id);});setSid('');setView('list');};
   const goSheet=id=>{commit();setSid(id);setSel({r:0,c:0,r2:0,c2:0});setTabMenu(null);};
 
   /* ── 엑셀 파일 ── */
   const xlsxReady=async()=>{for(let i=0;i<40&&typeof XLSX==='undefined';i++)await new Promise(r=>setTimeout(r,250));if(typeof XLSX==='undefined'){alert('엑셀 도구를 불러오지 못했습니다. 잠시 후 다시 시도하세요.');return false;}return true;};
-  const importXlsx=async file=>{
-    if(!file||!(await xlsxReady()))return;
+  const importXlsx=async(file,status)=>{
+    const stt=status||tab;
+    if(!file)return;if(!/\.(xlsx|xlsm|xls)$/i.test(file.name||'')){alert('엑셀 파일(.xlsx)만 올릴 수 있습니다');return;}
+    if(!(await xlsxReady()))return;
     try{
       const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellFormula:true,cellStyles:true,cellNF:true});
       const fmtOf=z=>{if(!z||z==='General')return null;const d=((/\.(0+)/.exec(z)||[])[1]||'').length;if(/%/.test(z))return 'p'+d;if(/#,##0/.test(z))return 'c'+d;if(/^0(\.0+)?$/.test(z))return 'f'+d;return null;};
@@ -25260,14 +25277,12 @@ function PageProdCost({user}){
           if(cell.v!=null||cell.s)cells[ssA(p.r,p.c)]=cell;});
         const merges=(ws['!merges']||[]).map(m=>[m.s.r,m.s.c,m.e.r,m.e.c]);
         const cwm={};(ws['!cols']||[]).forEach((c,i)=>{if(!c)return;const w=c.wpx||(c.wch?Math.round(c.wch*7+5):(c.width?Math.round(c.width*7):null));if(w)cwm[i]=w;});
-        made.push({id:pcId('s'),name:wn,status:tab,cells,merges,cw:cwm});
+        made.push({id:pcId('s'),name:wb.SheetNames.length===1?String(file.name||wn).replace(/\.(xlsx|xlsm|xls)$/i,''):wn,status:stt,at:now2(),cells,merges,cw:cwm});
       });
       if(!made.length){alert('불러올 시트가 없습니다');return;}
-      const names=made.map(m=>m.name).join(', ');
-      if(!confirm(made.length+'개 시트를 "'+PC_ST[tab]+'"에 추가합니다: '+names))return;
       commit();
       change(b=>{made.forEach(m=>{let n=m.name,i=2;while(b.sheets.some(s=>String(s.name).toLowerCase()===n.toLowerCase()))n=m.name+' ('+(i++)+')';m.name=n;b.sheets.push(m);});});
-      setSid(made[0].id);setSel({r:0,c:0,r2:0,c2:0});
+      setTab(stt);setSid(made[0].id);setSel({r:0,c:0,r2:0,c2:0});setView('sheet');
     }catch(e){alert('엑셀 파일을 읽지 못했습니다: '+(e.message||e));}
   };
   const exportXlsx=async(only)=>{
@@ -25546,8 +25561,45 @@ function PageProdCost({user}){
     ['이름 바꾸기',renameSheet],['복제',dupSheet],[tab==='prod'?'개발중으로 옮기기':'현재 생산중으로 옮기기',moveSheet],['이 시트만 엑셀로 내보내기',()=>exportXlsx(sh)],'-',['시트 삭제',delSheet,true]],'ss-tabmenu'):null;
 
   const svTxt=sv.st==='saving'?'저장 중…':sv.st==='dirty'?'변경됨 — 곧 자동 저장':sv.st==='ok'?'자동 저장됨 '+sv.at:sv.st==='err'?'⚠ 저장 실패: '+sv.at:(book.updatedAt?'마지막 저장 '+book.updatedAt+(book.updatedBy?' ('+book.updatedBy+')':''):'');
-  return R('div',{className:'pg fa',style:{maxWidth:'none'}},
-    R('div',{className:'pg-hdr',style:{flexWrap:'wrap',gap:8}},
+  if(view==='list'){
+    const nf=(x,d)=>x==null?'-':(+x).toLocaleString('ko-KR',{maximumFractionDigits:d||0});
+    const open=(k,s)=>{setTab(k);setSid(s.id);setSel({r:0,c:0,r2:0,c2:0});setMarq(null);setView('sheet');};
+    const thS={textAlign:'right'};
+    const section=k=>{
+      const ls=sheets.filter(s=>(s.status||'prod')===k);
+      return R('div',{key:k,className:'card',
+        onDragOver:e=>{e.preventDefault();if(dropOn!==k)setDropOn(k);},
+        onDragLeave:e=>{if(!e.currentTarget.contains(e.relatedTarget))setDropOn('');},
+        onDrop:e=>{e.preventDefault();setDropOn('');const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];importXlsx(f,k);},
+        style:{padding:0,marginTop:14,overflow:'hidden',outline:dropOn===k?'2px dashed #217346':'none',outlineOffset:-3,background:dropOn===k?'#F1F8F4':undefined}},
+        R('div',{style:{display:'flex',alignItems:'center',gap:8,padding:'12px 14px',flexWrap:'wrap',borderBottom:'1px solid var(--bd,#E5E7EB)'}},
+          R('div',{style:{fontWeight:800,fontSize:15}},(k==='prod'?'🏭 ':'🧪 ')+PC_ST[k],R('span',{style:{color:'var(--tm)',fontWeight:500,fontSize:13,marginLeft:6}},ls.length+'개')),
+          R('div',{style:{marginLeft:'auto',display:'flex',gap:6,flexWrap:'wrap'}},
+            R('label',{className:'btn bp btn-sm',style:{cursor:'pointer'}},'📂 엑셀 올리기',
+              R('input',{type:'file',accept:'.xlsx,.xls,.xlsm',style:{display:'none'},onChange:e=>{const f=e.target.files&&e.target.files[0];e.target.value='';importXlsx(f,k);}})),
+            R('button',{className:'btn bw btn-sm',onClick:()=>addSheet('tpl',k)},'＋ 양식으로 새 제품'))),
+        ls.length?R('div',{style:{overflowX:'auto'}},R('table',{style:{minWidth:560}},
+          R('thead',null,R('tr',null,R('th',null,'제품'),R('th',{style:thS},'개당 원가'),R('th',{style:thS},'견적가'),R('th',{style:thS},'마진'),R('th',{style:thS},'마진율'),R('th',{style:{...thS,width:120}},'수정'))),
+          R('tbody',null,...ls.map(s=>{const m=pcSum(s,calc);
+            return R('tr',{key:s.id,onClick:()=>open(k,s),style:{cursor:'pointer'}},
+              R('td',{style:{fontWeight:700,fontSize:13}},s.name||'(이름 없음)'),
+              R('td',{style:{textAlign:'right'}},nf(m.cost,1)),
+              R('td',{style:{textAlign:'right'}},nf(m.q)),
+              R('td',{style:{textAlign:'right',fontWeight:700,color:m.m==null?'var(--tm)':m.m>=0?'#047857':'#B91C1C'}},nf(m.m,1)),
+              R('td',{style:{textAlign:'right',color:'var(--tm)'}},m.rate==null?'-':nf(m.rate,1)+'%'),
+              R('td',{style:{textAlign:'right',color:'var(--tm)',fontSize:11.5,whiteSpace:'nowrap'}},(()=>{if(!s.at)return '';const d=new Date(s.at);return isNaN(d)?String(s.at):(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');})()));}))))
+        :R('div',{style:{padding:'26px 14px',textAlign:'center',color:'var(--tm)',fontSize:13}},'아직 없습니다. 엑셀 파일을 이 칸에 끌어다 놓거나 [📂 엑셀 올리기]를 누르세요.'));
+    };
+    return R('div',{className:'pg fa',style:{maxWidth:1000}},
+      R('div',{className:'pg-hdr',style:{flexWrap:'wrap',gap:8}},
+        R('div',null,
+          R('div',{className:'pg-title'},'🧮 제품별 원가 분석'),
+          R('div',{style:{fontSize:11,color:'var(--tm)',marginTop:2}},'제품을 누르면 엑셀 시트가 열립니다 · 엑셀 파일은 올리자마자 바로 열림 · 고정비(FIXCOST) = 하루 '+Math.round(fixDay).toLocaleString('ko-KR')+'원')),
+        R('span',{style:{marginLeft:'auto',fontSize:12,color:sv.st==='err'?'#B91C1C':sv.st==='dirty'||sv.st==='saving'?'#B45309':'#15803D'}},svTxt)),
+      section('prod'),section('dev'),
+      R('div',{style:{height:30}}));
+  }
+  return R('div',{className:'pg fa',style:{maxWidth:'none'}},    R('div',{className:'pg-hdr',style:{flexWrap:'wrap',gap:8}},
       R('div',null,
         R('div',{className:'pg-title'},'🧮 제품별 원가 분석'),
         R('div',{style:{fontSize:11,color:'var(--tm)',marginTop:2}},'엑셀처럼 칸에 입력·수식(=) · 제품 하나가 시트 하나 · FIXCOST() = 고정비 메뉴 하루 발생 비용 '+Math.round(fixDay).toLocaleString('ko-KR')+'원')),
@@ -25557,8 +25609,8 @@ function PageProdCost({user}){
           R('input',{type:'file',accept:'.xlsx,.xls,.xlsm',style:{display:'none'},onChange:e=>{const f=e.target.files&&e.target.files[0];e.target.value='';importXlsx(f);}})),
         R('button',{className:'btn bw btn-sm',onClick:()=>exportXlsx(null)},'⬇ 엑셀 내보내기'))),
     R('div',{style:{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',marginBottom:8}},
-      ...Object.keys(PC_ST).map(k=>R('button',{key:k,className:'btn btn-sm '+(tab===k?'bp':'bw'),onClick:()=>{if(edit)commit();setTab(k);setSid('');setSel({r:0,c:0,r2:0,c2:0});setMarq(null);}},
-        PC_ST[k]+' ('+sheets.filter(s=>(s.status||'prod')===k).length+')'))),
+      R('button',{className:'btn bw btn-sm',onClick:()=>{if(edit)commit();setView('list');setMarq(null);setMenu(null);setTabMenu(null);}},'← 제품 목록'),
+      R('span',{style:{fontSize:12.5,color:'var(--tm)'}},PC_ST[tab]+(sh?' · '+sh.name:''))),
     R('div',{className:'card',style:{padding:0,overflow:'hidden'}},
       toolbar,fbar,
       sh?grid:R('div',{style:{padding:'40px 16px',textAlign:'center',color:'var(--tm)',fontSize:13,lineHeight:1.8}},
