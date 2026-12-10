@@ -22250,8 +22250,10 @@ const DEFAULT_NAV_SECTIONS=[
   {label:'🔗 바로가기',type:'quicklinks',items:[{id:'links',l:'바로가기',ic:'🔗'}]},
   {label:'⚙️ 관리자',type:'admin',adminOnly:true,items:[
     {id:'pcost',l:'제품별 원가 분석',ic:'🧮'},
-    {id:'salesStat',l:'매출 현황',ic:'💵'},
-    {id:'purchaseStat',l:'매입 현황',ic:'🧾'},
+    {kind:'folder',id:'sub_salespurchase',l:'매출·매입 현황',ic:'💹',items:[
+      {id:'salesStat',l:'매출 현황',ic:'💵'},
+      {id:'purchaseStat',l:'매입 현황',ic:'🧾'},
+    ]},
     {id:'wehago',l:'재무 현황',ic:'🏦'},
     {id:'profit',l:'영업 이익 분석',ic:'📈'},
     {id:'operation',l:'공장 가동률',ic:'📊'},
