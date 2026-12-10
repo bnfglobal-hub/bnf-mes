@@ -1101,6 +1101,15 @@ button[disabled],.btn:disabled{opacity:.4;cursor:default}
 .sb-folder .ni{animation:niIn .24s cubic-bezier(.2,.7,.2,1) backwards}
 .sb-folder>div:first-child{transition:box-shadow .18s ease}
 .sb-folder>div:first-child:hover{box-shadow:inset 0 0 0 100px rgba(60,35,20,.045)}
+.bnf-ctx{position:fixed;z-index:100000;min-width:168px;max-width:260px;padding:5px;background:var(--card,#fff);border:1px solid var(--bd,#E5E7EB);border-radius:10px;box-shadow:0 10px 30px rgba(30,20,10,.16),0 2px 6px rgba(30,20,10,.08);animation:bnfCtxIn .12s cubic-bezier(.2,.7,.2,1)}
+@keyframes bnfCtxIn{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
+.bnf-ctx-it{display:flex;align-items:center;gap:8px;width:100%;min-height:34px;padding:6px 10px;border:0;border-radius:7px;background:none;font:inherit;font-size:13px;color:var(--tx,#1F2937);text-align:left;cursor:pointer}
+.bnf-ctx-it:hover,.bnf-ctx-it:focus-visible{background:rgba(60,35,20,.06);outline:none}
+.bnf-ctx-it.danger{color:#B91C1C}.bnf-ctx-it.danger:hover,.bnf-ctx-it.danger:focus-visible{background:#FEF2F2}
+.bnf-ctx-it:disabled{opacity:.45;cursor:default}
+.bnf-ctx-ic{width:18px;text-align:center;flex:none}
+.bnf-ctx-sep{height:1px;margin:4px 6px;background:var(--bd,#E5E7EB)}
+@media (prefers-reduced-motion:reduce){.bnf-ctx{animation:none}}
 .sb-folder>div:first-child>span:first-child{transition:transform .25s cubic-bezier(.2,.7,.2,1)!important}
 /* 모바일 서랍 메뉴: 더 부드러운 슬라이드 + 배경 흐림 */
 @media(max-width:768px){
@@ -9634,6 +9643,72 @@ const ILGYE_STEPS=[
    오류: {error:'LOGIN_REQUIRED'} (이카운트 로그인 필요, 컬리 수집기와 같은 규칙) / {error:'메시지'}
    포트는 기존 수집기(카톡 8777 · 컬리 8788)와 겹치지 않게 8789. 바꾸면 아래 한 줄만 고친다. */
 const ILGYE_COLLECTOR='http://127.0.0.1:8789';
+/* ═══ 공통 오른쪽 클릭 메뉴 (2026-12-10) ═══
+   1) 화면이 직접 지정: onContextMenu:e=>bnfCtx(e,[{l:'수정',ic:'✏',fn},{l:'삭제',ic:'🗑',danger:true,fn},'-'])
+   2) 자동: 지정이 없는 화면은 오른쪽 클릭한 줄(표의 행·카드)에 이미 있는 수정·삭제 등 버튼을 찾아 메뉴로 보여 준다.
+      글 입력칸·자체 메뉴가 있는 곳(엑셀 시트 등, preventDefault 한 곳)은 건드리지 않는다. 버튼이 없는 줄이면 브라우저 기본 메뉴 그대로. */
+let _bnfCtxEl=null;
+function bnfCtxClose(){if(_bnfCtxEl){_bnfCtxEl.remove();_bnfCtxEl=null;}}
+function bnfCtx(e,items){
+  if(e){e.preventDefault();e.stopPropagation();if(e.nativeEvent)e.nativeEvent._bnfCtx=1;else e._bnfCtx=1;}
+  bnfCtxClose();
+  const list=(items||[]).filter(Boolean);if(!list.length)return;
+  const m=document.createElement('div');m.className='bnf-ctx';m.setAttribute('role','menu');
+  list.forEach(it=>{
+    if(it==='-'){const h=document.createElement('div');h.className='bnf-ctx-sep';m.appendChild(h);return;}
+    const b=document.createElement('button');b.type='button';b.setAttribute('role','menuitem');
+    b.className='bnf-ctx-it'+(it.danger?' danger':'');if(it.disabled)b.disabled=true;
+    const ic=document.createElement('span');ic.className='bnf-ctx-ic';ic.textContent=it.ic||'';
+    const tx=document.createElement('span');tx.textContent=it.l;
+    b.appendChild(ic);b.appendChild(tx);
+    b.onclick=ev=>{ev.stopPropagation();bnfCtxClose();try{it.fn&&it.fn();}catch(err){console.error(err);}};
+    m.appendChild(b);
+  });
+  document.body.appendChild(m);_bnfCtxEl=m;
+  const x=e?e.clientX:100,y=e?e.clientY:100,W=window.innerWidth,H=window.innerHeight,r=m.getBoundingClientRect();
+  m.style.left=Math.max(4,Math.min(x,W-r.width-6))+'px';m.style.top=Math.max(4,Math.min(y,H-r.height-6))+'px';
+  const f=m.querySelector('button:not([disabled])');if(f)f.focus({preventScroll:true});
+}
+(function(){
+  if(typeof document==='undefined')return;
+  const ACT=/수정|편집|고치기|삭제|지우기|제거|복사|복제|이름 ?변경|이름 바꾸기|열기|상세|보기|다운로드|인쇄|완료|승인|반려|취소|되돌리기|이동|✏|✎|🗑|🖨|⬇/;
+  const ICON=t=>/삭제|지우기|제거|🗑/.test(t)?'🗑':/수정|편집|고치기|✏|✎/.test(t)?'✏':/복사|복제/.test(t)?'📄':/이름/.test(t)?'🏷':/인쇄|🖨/.test(t)?'🖨':/다운로드|⬇/.test(t)?'⬇':/열기|상세|보기/.test(t)?'📂':/완료|승인/.test(t)?'✅':/반려|취소|되돌리기/.test(t)?'↩':'•';
+  const label=b=>{const t=(b.getAttribute('aria-label')||b.title||b.textContent||'').replace(/\s+/g,' ').trim();return t.length>24?t.slice(0,24)+'…':t;};
+  const visible=b=>!b.disabled&&b.offsetParent!==null;
+  document.addEventListener('contextmenu',e=>{
+    bnfCtxClose();
+    if(e.defaultPrevented||e._bnfCtx||e.shiftKey)return;   /* Shift+오른쪽 클릭 = 브라우저 기본 메뉴 */
+    const t=e.target;if(!t||!t.closest)return;
+    if(t.closest('input,textarea,select,[contenteditable="true"],.bnf-ctx,.sb,nav'))return;
+    if(window.getSelection&&String(window.getSelection())){return;}   /* 글자 선택 중이면 복사할 수 있게 기본 메뉴 */
+    let el=t,found=null,depth=0;
+    while(el&&el!==document.body&&depth<12){
+      if(el.classList&&(el.classList.contains('pg')||el.classList.contains('modal-bg')))break;
+      const btns=Array.from(el.querySelectorAll('button,[role=button],a.btn')).filter(visible);
+      if(btns.length>10)break;                         /* 목록 전체·화면 머리까지 올라가면 멈춤 */
+      const acts=btns.filter(b=>ACT.test(label(b)));
+      if(acts.length){found={row:el,acts};break;}
+      if(el.tagName==='TR'||el.tagName==='LI')break;     /* 행 안에서 못 찾으면 위로 더 안 감 */
+      el=el.parentElement;depth++;
+    }
+    if(!found){
+      /* 버튼은 없지만 눌러서 여는 행(표의 클릭 가능한 줄) → '열기' 하나 */
+      const row=t.closest('tr,li,[role=row]');
+      if(row&&row.onclick===null&&getComputedStyle(row).cursor==='pointer'){bnfCtx(e,[{l:'열기',ic:'📂',fn:()=>row.click()}]);}
+      return;
+    }
+    const seen=new Set();
+    const items=found.acts.map(b=>{const raw=label(b),l=raw.replace(/^[^\p{L}\p{N}]+/u,'').trim()||raw;if(!l||seen.has(l))return null;seen.add(l);return{l,ic:ICON(raw),danger:/삭제|지우기|제거|🗑/.test(raw),fn:()=>b.click()};}).filter(Boolean);
+    items.sort((a,b)=>(a.danger?1:0)-(b.danger?1:0));
+    const di=items.findIndex(x=>x.danger);if(di>0)items.splice(di,0,'-');
+    bnfCtx(e,items);
+  });
+  ['mousedown','scroll','resize','blur'].forEach(ev=>window.addEventListener(ev,x=>{if(_bnfCtxEl&&!(x.target&&x.target.closest&&x.target.closest('.bnf-ctx')))bnfCtxClose();},true));
+  document.addEventListener('keydown',e=>{if(!_bnfCtxEl)return;
+    if(e.key==='Escape'){bnfCtxClose();return;}
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const bs=Array.from(_bnfCtxEl.querySelectorAll('button:not([disabled])'));const i=bs.indexOf(document.activeElement);const n=bs[(i+(e.key==='ArrowDown'?1:bs.length-1))%bs.length];n&&n.focus();}
+  },true);
+})();
 function PageGaIlgye({user}){
   const ymdL=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
   const[date,setDate]=useState(()=>ymdL(new Date()));
@@ -25090,14 +25165,17 @@ function pcTemplate(name){
 function pcSum(s,calc){
   const cells=s.cells||{};
   const labels=[];
-  Object.keys(cells).forEach(a=>{const p=ssParseA(a);if(!p)return;const v=calc.val(s,p.r,p.c);if(typeof v==='string')labels.push({r:p.r,c:p.c,t:v.replace(/s/g,'')});});
+  Object.keys(cells).forEach(a=>{const p=ssParseA(a);if(!p)return;const v=calc.val(s,p.r,p.c);if(typeof v==='string')labels.push({r:p.r,c:p.c,t:v.replace(/\s/g,'')});});
   labels.sort((x,y)=>x.r-y.r||x.c-y.c);
   const nums=(r,c)=>{const o=[];for(let k=c+1;k<=c+12;k++){const v=calc.val(s,r,k);if(typeof v==='number')o.push({c:k,v});}return o;};
   const near=(a,b)=>Math.abs(a-b)<=Math.max(1e-6,Math.abs(b)*1e-6);
   let q=null,qc=null,m=null,cost=null,qty=null,day=null;
-  const ql=labels.find(l=>/(견적가|판매가|납품가|공급가)/.test(l.t));
+  /* 견적가가 있으면 견적가 우선 — 옆에 둔 컬리 계산표의 '공급가'를 잘못 집지 않도록 (2026-12-10) */
+  const ql=labels.find(l=>/견적가/.test(l.t))||labels.find(l=>/(판매가|납품가|공급가)/.test(l.t));
   if(ql){const o=nums(ql.r,ql.c);if(o.length){q=o[0].v;qc=o[0].c;}}
-  const ml=labels.filter(l=>/^(개당)?마진(금액)?$/.test(l.t));
+  const ml0=labels.filter(l=>/^(개당)?마진(금액)?$/.test(l.t));
+  /* 견적가와 같은 열에 값이 있는 마진 줄을 먼저 본다 */
+  const ml=qc!=null?[...ml0.filter(l=>nums(l.r,l.c).some(x=>x.c===qc)),...ml0.filter(l=>!nums(l.r,l.c).some(x=>x.c===qc))]:ml0;
   ml.forEach(l=>{if(m!=null)return;
     const o=nums(l.r,l.c);if(!o.length)return;
     const at=qc!=null?o.find(x=>x.c===qc):null;
@@ -25105,9 +25183,12 @@ function pcSum(s,calc){
     if(q==null||Math.abs(cand.v)<Math.abs(q))m=cand.v;});
   const lq=labels.find(l=>/^(1일|일)?생산량((개))?$/.test(l.t)),ld=labels.find(l=>/^(1일|일)마진$/.test(l.t));
   if(lq){const o=nums(lq.r,lq.c);if(o.length)qty=o[0].v;}
+  /* '일생산량 8000'처럼 한 칸에 글자와 숫자를 같이 쓴 경우 */
+  if(qty==null){const lq2=labels.find(l=>/^(1일|일)?생산량\(?개?\)?[:=]?([\d,.]+)(개|ea)?$/i.test(l.t));if(lq2){const n=+lq2.t.match(/([\d,.]+)(개|ea)?$/i)[1].replace(/,/g,'');if(n>0)qty=n;}}
   if(ld){const o=nums(ld.r,ld.c);if(o.length)day=o[o.length-1].v;}
   if(m!=null&&(qty==null||day==null)){
-    ml.forEach(l=>{if(qty!=null&&day!=null)return;const o=nums(l.r,l.c).map(x=>x.v);
+    /* '1회생산 마진 | 7000 | 3,485,842'처럼 마진이 들어간 다른 줄도 수량×마진 관계로 찾는다 */
+    [...ml,...labels.filter(l=>/마진/.test(l.t)&&ml.indexOf(l)<0)].forEach(l=>{if(qty!=null&&day!=null)return;const o=nums(l.r,l.c).map(x=>x.v);
       for(const big of o)for(const small of o){if(big===small||small<=1||!Number.isFinite(big))continue;
         if(near(big,m*small)){if(qty==null)qty=small;if(day==null)day=big;return;}}});
   }
@@ -25812,6 +25893,19 @@ function PageProdCost({user}){
   if(view==='list'){
     const nf=(x,d)=>x==null?'-':(+x).toLocaleString('ko-KR',{maximumFractionDigits:d||0});
     const open=(k,s)=>{setTab(k);setSid(s.id);setSel({r:0,c:0,r2:0,c2:0});setMarq(null);setView('sheet');};
+    /* 목록 행 오른쪽 클릭: 열기·이름 바꾸기·복사본·생산중↔개발중·삭제 (2026-12-10) */
+    const rowMenu=(e,k,s)=>{const to=k==='prod'?'dev':'prod';
+      bnfCtx(e,[
+        {l:'열기',ic:'📂',fn:()=>open(k,s)},
+        {l:'이름 바꾸기',ic:'🏷',fn:()=>{const nm=prompt('제품 이름',s.name);if(nm==null||!nm.trim()||nm.trim()===s.name)return;
+          const name=uniqName(nm.trim(),s.id);const old=String(s.name||'').toLowerCase();
+          change(b=>{b.sheets.forEach(o=>Object.keys(o.cells).forEach(a=>{const cell=o.cells[a];if(cell.v!=null&&String(cell.v)[0]==='=')cell.v='='+ssMapRefs(String(cell.v).slice(1),x=>x.sh&&String(x.sh).toLowerCase()===old?{...x,sh:name}:x);}));
+            const o=b.sheets.find(x=>x.id===s.id);if(!o)return;o.name=name;const t=o.cells.B1;if(t&&t.v===s.name)t.v=name;});}},
+        {l:'복사본 만들기',ic:'📄',fn:()=>{const c=JSON.parse(JSON.stringify(s));c.id=pcId('s');c.name=uniqName(s.name+' 복사');c.at=now2();change(b=>{const i=b.sheets.findIndex(x=>x.id===s.id);b.sheets.splice(i+1,0,c);});}},
+        {l:PC_ST[to]+'(으)로 옮기기',ic:'↔',fn:()=>change(b=>{const o=b.sheets.find(x=>x.id===s.id);if(o)o.status=to;})},
+        '-',
+        {l:'삭제',ic:'🗑',danger:true,fn:()=>{if(!confirm('"'+s.name+'" 제품을 지울까요?'))return;change(b=>{b.sheets=b.sheets.filter(x=>x.id!==s.id);});if(sid===s.id)setSid('');}}
+      ]);};
     const thS={textAlign:'right'};
     const section=k=>{
       const ls=sheets.filter(s=>(s.status||'prod')===k);
@@ -25830,7 +25924,7 @@ function PageProdCost({user}){
         ls.length?R('div',{style:{overflowX:'auto'}},R('table',{style:{minWidth:760}},
           R('thead',null,R('tr',null,R('th',null,'제품'),R('th',{style:thS},'1일 생산량'),R('th',{style:thS},'개당 원가'),R('th',{style:thS},'견적가'),R('th',{style:thS},'마진'),R('th',{style:thS},'마진율'),R('th',{style:thS},'1일 마진'),R('th',{style:{...thS,width:100}},'수정'))),
           R('tbody',null,...ls.map(s=>{const m=pcSum(s,calc);
-            return R('tr',{key:s.id,onClick:()=>open(k,s),style:{cursor:'pointer'}},
+            return R('tr',{key:s.id,onClick:()=>open(k,s),onContextMenu:e=>rowMenu(e,k,s),style:{cursor:'pointer'}},
               R('td',{style:{fontWeight:700,fontSize:13}},s.name||'(이름 없음)'),
               R('td',{style:{textAlign:'right'}},m.qty==null?'-':nf(m.qty)+'개'),
               R('td',{style:{textAlign:'right'}},nf(m.cost,1)),
