@@ -12297,6 +12297,8 @@ const BNF_BIG_SEL=/[?&]select=(state_data(&|$)|mats)/;
 const bnfBigCache=new Map(),bnfBigFlight=new Map();
 const bnfBigClear=()=>{bnfBigCache.clear();};
 const bnfBigKey=(url,init)=>{let acc='';try{acc=new Headers((init&&init.headers)||{}).get('Accept')||'';}catch(e){}return url+'|'+acc;};
+/* init.headers는 Headers 객체라 Object.assign으로는 복사되지 않는다(인증키가 빠져 401) → new Headers로 복사 */
+const bnfVerInit=init=>{const h=new Headers((init&&init.headers)||{});h.set('Accept','application/json');return Object.assign({},init,{headers:h});};
 const bnfFetchBig=async(url,init)=>{
   const key=bnfBigKey(url,init);
   if(bnfBigFlight.has(key)){const r=await bnfBigFlight.get(key);return new Response(r.body,{status:r.status,headers:r.headers});}
@@ -12305,7 +12307,7 @@ const bnfFetchBig=async(url,init)=>{
     if(c&&Date.now()-c.at<60000){
       try{
         const vu=url.replace(/([?&])select=[^&]*/,'$1select=updated_at');
-        const vr=await bnfFetchRaw(vu,Object.assign({},init,{headers:Object.assign({},init&&init.headers,{Accept:'application/json'})}));
+        const vr=await bnfFetchRaw(vu,bnfVerInit(init));
         if(vr.ok){const t=await vr.text();if(t&&t===c.ts&&bnfBigCache.get(key)===c)return c;}
       }catch(e){}
     }
@@ -12314,7 +12316,7 @@ const bnfFetchBig=async(url,init)=>{
     const out={status:r.status,headers:Array.from(r.headers.entries()),body,at:Date.now(),ts:null};
     if(r.ok){
       try{const vu=url.replace(/([?&])select=[^&]*/,'$1select=updated_at');
-        const vr=await bnfFetchRaw(vu,Object.assign({},init,{headers:Object.assign({},init&&init.headers,{Accept:'application/json'})}));
+        const vr=await bnfFetchRaw(vu,bnfVerInit(init));
         if(vr.ok){out.ts=await vr.text();bnfBigCache.set(key,out);}
       }catch(e){}
     }
