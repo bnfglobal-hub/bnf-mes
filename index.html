@@ -23865,6 +23865,101 @@ const EXPORT_COUNTRIES=[
     {k:'ae_label',cat:'표시',t:'아랍어 라벨(또는 병기)',d:'제조일·유통기한 표기 형식 규정 확인.'}]}
 ];
 const EXPORT_CATS=['등록','통관','표시','성분','검역','인증'];
+/* 금지·제한 성분 — 등급 x=사실상 불가 · c=조건부(허가·지정 작업장·검역증) · l=표시·인증 필요 · o=문제없음. 없는 나라=정리 안 됨
+   re: 우리 BOM 원료 이름 대조용(포장지 제외). 2026-12-15 정리, 실제 수출 전 공식 확인처로 재확인 */
+const EXPORT_LV={x:{l:'불가',s:'✕',bg:'#FEE2E2',fg:'#B91C1C'},c:{l:'조건부',s:'△',bg:'#FEF3C7',fg:'#B45309'},l:{l:'표시·인증',s:'●',bg:'#DBEAFE',fg:'#1D4ED8'},o:{l:'문제없음',s:'○',bg:'#ECFDF5',fg:'#047857'}};
+const EXPORT_BANS=[
+  {k:'beef',n:'소고기·소 육수',ex:'쇠고기 육수·다시다, 사골·우골·도가니, 우삼겹, 양지',re:/소고기|쇠고기|소양지|우골|소뼈|비프|beef|우지|차돌|우삼겹|도가니|스지|뽈살|소갈비|곰탕|설렁탕|(^|[^돈])사골/i,
+   r:{US:['x','USDA FSIS: 한국은 육류가공품 대미 수출 적격국이 아님 — 소고기 성분이 일정 이상 든 제품은 불가'],CN:['x','한국산 소고기·가공품은 양국 검역 협의가 없어 반입 불가'],JP:['c','구제역 이력 — 일본이 지정한 가열처리 시설 제품만 가능, 실무상 매우 어려움'],TW:['x','한국산 소고기 원료 가공품 반입 제한(구제역)'],HK:['c','한국 정부 위생증명서 + FEHD 사전 허가'],SG:['c','SFA 승인 국가·작업장 제품만'],VN:['c','베트남 승인 작업장 등록 + 검역증명서'],TH:['c','태국 축산청(DLD) 수입 허가'],ID:['c','할랄 도축·할랄 인증 원료만 + 수입 허가'],MY:['c','JAKIM 승인 도축장 원료 + 할랄 인증 + 수의청 허가'],AU:['x','구제역 발생 이력국 소고기 가공품 — 레토르트 상업적 멸균 등 특수 조건 외 사실상 불가'],EU:['x','EU 승인 국가 목록에 한국 소고기 없음 — 복합식품(소스·육수)도 불가'],CA:['c','CFIA AIRS 조회 — 구제역 발생국 원료 제한'],PH:['c','축산청(BAI) 수입 허가 + 승인 작업장'],AE:['c','할랄 도축·인증 필수']}},
+  {k:'pork',n:'돼지고기·돈 육수',ex:'돈사골, 돈등뼈, 돈코츠, 돈잡육, 차슈, 라드',re:/돼지|돈(사골|등뼈|잡육|목|코츠|지|민찌|육|족|뼈|갈비|전지|후지)|라드|포크|pork|(^|[^우])삼겹|베이컨|차슈|감자탕|제육|족발|순대/i,
+   r:{US:['x','FSIS 적격국 아님 + 한국 ASF(아프리카돼지열병) 발생'],CN:['x','한국산 돼지 원료 제품 반입 불가'],JP:['c','ASF 발생국 — 일본 지정 가열처리 시설 제품만'],TW:['x','한국 ASF 발생 — 돼지 원료 제품 반입 금지'],HK:['c','위생증명서 + FEHD 허가'],SG:['c','SFA 승인 국가·작업장만'],VN:['c','승인 작업장 + 검역증명서'],TH:['c','축산청(DLD) 수입 허가'],ID:['x','할랄 의무국 — 돼지 성분은 비할랄 별도 표시·유통만, 일반 유통 사실상 불가'],MY:['x','돼지 성분 제품은 비할랄 별도 허가·유통 — 일반 유통 사실상 불가'],AU:['x','ASF 발생국 돼지고기 가공품 반입 금지(특수 멸균 예외 조건 확인)'],EU:['x','EU 승인 국가 목록에 한국 돼지고기 없음'],CA:['c','ASF 발생국 원료 — 조건 엄격, AIRS 조회'],PH:['x','ASF 발생국 돼지 제품 수입 금지'],AE:['x','돼지 성분 식품 수입 사실상 금지(특별 허가 수입자만)']}},
+  {k:'poultry',n:'닭·가금류',ex:'치킨스톡, 치킨파우더, 닭 육수, 오리',re:/닭|치킨|chicken|계육|오리/i,
+   r:{US:['x','FSIS: 한국 가금 가공품 대미 수출 적격국 아님'],CN:['x','한국산 가금 원료 제품 반입 불가(고병원성 AI)'],JP:['c','고병원성 AI — 지정 가열처리 시설 제품만'],TW:['c','AI 발생 시 반입 제한 — 검역서 확인'],HK:['c','위생증명서 + FEHD 허가'],SG:['c','SFA 승인 국가·작업장만'],VN:['c','승인 작업장 + 검역증명서'],TH:['c','축산청 수입 허가'],ID:['c','할랄 도축·인증 원료만'],MY:['c','JAKIM 승인 원료 + 할랄 인증'],AU:['c','가금 원료 — 수입 허가·가열 조건(BICON)'],EU:['x','EU 승인 국가 목록에 한국 가금 없음'],CA:['c','AIRS 조회 — AI 발생국 조건'],PH:['c','BAI 수입 허가'],AE:['c','할랄 도축·인증 필수']}},
+  {k:'egg',n:'달걀',ex:'계란, 난백, 난황',re:/계란|달걀|난백|난황|전란/,
+   r:{US:['c','달걀 가공품은 USDA 관할 여부 확인'],CN:['c','난가공품 원료 검역 조건 확인'],JP:['c','동물검역 대상 여부 확인'],EU:['c','복합식품 내 달걀 — EU 승인국 원료·위생증명'],AU:['c','BICON 달걀 함량·가열 조건, 수입 허가'],CA:['l','알레르기 표시'],TW:['l','알레르기 표시'],HK:['l','알레르기 표시'],SG:['l','알레르기 표시'],VN:['l','알레르기 표시'],TH:['l','알레르기 표시'],ID:['l','알레르기 표시'],MY:['l','알레르기 표시'],PH:['l','알레르기 표시'],AE:['l','알레르기 표시']}},
+  {k:'dairy',n:'유제품',ex:'우유, 분유, 버터, 치즈, 크림',re:/우유|분유|(^|[^콩])버터|치즈|생크림|크림소스|유청|연유/,
+   r:{EU:['c','EU 승인 국가·작업장 유제품 원료만 + 위생증명'],AU:['c','BICON 유제품 조건·수입 허가'],CN:['c','유제품 원료 등록·검역 조건'],US:['l','알레르기(우유) 표시'],JP:['l','알레르기 표시'],TW:['l','알레르기 표시'],HK:['l','알레르기 표시'],SG:['l','알레르기 표시'],VN:['l','알레르기 표시'],TH:['l','알레르기 표시'],ID:['l','알레르기 표시'],MY:['l','알레르기 표시'],CA:['l','알레르기 표시'],PH:['l','알레르기 표시'],AE:['l','알레르기 표시']}},
+  {k:'alcohol',n:'알코올(술) 원료',ex:'미림, 맛술, 청주, 소주, 와인',re:/미림|미향|맛술|청주|소주|와인|사케|주정|알코올|맥주/,
+   r:{ID:['x','할랄 의무 — 알코올 원료(미림·소주 등) 들어가면 할랄 불가'],MY:['x','할랄 유통 불가 — 알코올 원료 빼야 함'],AE:['x','알코올 함유 식품 금지(조리용 술 포함)'],US:['o','소스 원료 수준이면 문제없음'],CN:['o','문제없음'],JP:['o','문제없음'],TW:['o','문제없음'],HK:['o','문제없음'],SG:['o','문제없음(할랄 판매 시 불가)'],VN:['o','문제없음'],TH:['o','문제없음'],AU:['o','문제없음'],EU:['o','문제없음'],CA:['o','문제없음'],PH:['o','문제없음']}},
+  {k:'tio2',n:'이산화티타늄(E171)',ex:'백색 색소',re:/이산화티타늄|산화티타늄|titanium/i,
+   r:{EU:['x','2022년 8월부터 식품 첨가 금지'],US:['o','허용(색소)'],JP:['o','허용'],CN:['o','허용(사용 범위 확인)'],AU:['o','허용'],CA:['o','허용']}},
+  {k:'pho',n:'부분경화유(트랜스지방)',ex:'부분경화 식물성유지',re:/부분경화|경화유/,
+   r:{US:['x','2018년부터 부분경화유 식품 사용 금지'],CA:['x','2018년부터 금지'],TH:['x','2019년부터 금지'],SG:['x','2021년부터 금지'],EU:['c','트랜스지방 지방 100g당 2g 이하'],CN:['l','트랜스지방 표시'],JP:['l','표시 권장'],TW:['l','트랜스지방 표시'],HK:['l','트랜스지방 표시'],AU:['l','표시']}},
+  {k:'bromate',n:'브롬산칼륨',ex:'제빵 개량제',re:/브롬산/,
+   r:{EU:['x','사용 불가'],CN:['x','2005년부터 금지'],CA:['x','사용 불가'],JP:['c','빵에만, 최종 제품 잔류 없어야'],US:['o','연방 허용(캘리포니아는 2027년부터 금지)']}},
+  {k:'red3',n:'적색3호(에리스로신)',ex:'붉은 색소',re:/적색\s*3호|에리스로신|erythrosine/i,
+   r:{US:['x','2027년 1월 15일부터 식품 사용 금지'],EU:['x','칵테일 체리 외 사용 불가'],JP:['o','허용'],CN:['o','허용(범위 확인)']}},
+  {k:'tbhq',n:'TBHQ(산화방지제)',ex:'유지 산화방지제',re:/TBHQ|터셔리부틸히드로퀴논|부틸히드로퀴논/i,
+   r:{JP:['x','일본 미지정 첨가물 — 들어가면 수입 불가'],US:['o','허용'],EU:['o','허용(E319)'],CN:['o','허용']}},
+  {k:'cyclamate',n:'사이클라메이트(감미료)',ex:'시클라메이트나트륨',re:/사이클라메이트|시클라메이트|cyclamate/i,
+   r:{US:['x','식품 사용 불가'],JP:['x','미지정 — 수입 불가'],EU:['o','허용(E952, 한도)'],CN:['o','허용(한도)']}},
+  {k:'adca',n:'아조디카본아미드',ex:'밀가루 개량제',re:/아조디카본아미드|azodicarbonamide/i,
+   r:{EU:['x','사용 불가'],AU:['x','사용 불가'],SG:['x','사용 불가'],US:['o','허용(한도)']}}
+];
+/* 제품 1개의 BOM에서 걸리는 성분군: [{k,hits:[원료명]}] — 포장지 제외, 제품명 자체도 대조 */
+function exportScanProd(p){
+  const names=[(p.name||'')+' (제품명)',...(p.bom||[]).filter(b=>b&&b.g!=='포장지'&&!/^(합)?포장지|박스|라벨/.test(b.name||'')).map(b=>b.name||'')];
+  return EXPORT_BANS.map(b=>({k:b.k,hits:[...new Set(names.filter(n=>b.re.test(n)))]})).filter(x=>x.hits.length);
+}
+function ExportBanView({sel,setSel}){
+  const[tab,setTab]=useState('matrix');
+  const[prods,setProds]=useState(null);
+  const[cell,setCell]=useState(null);
+  const[pq,setPq]=useState('');
+  useEffect(()=>{(async()=>{try{const{data}=await sbClient.from('app_state').select('p:state_data->prods').eq('id',1).maybeSingle();setProds(Array.isArray(data&&data.p)?data.p:[]);}catch(e){setProds([]);}})();},[]);
+  const C=EXPORT_COUNTRIES;
+  const lvOf=(b,cc)=>(b.r[cc]||null);
+  const chip=(lv,small)=>{const L=EXPORT_LV[lv];return L?R('span',{style:{display:'inline-block',fontSize:small?10:11,fontWeight:800,background:L.bg,color:L.fg,borderRadius:6,padding:small?'1px 5px':'2px 7px',whiteSpace:'nowrap'}},L.s+' '+L.l):R('span',{style:{fontSize:10,color:'#9CA3AF'}},'정리 안 됨');};
+  const legend=R('div',{style:{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center',fontSize:11,color:'var(--tm)'}},...Object.keys(EXPORT_LV).map(k=>R('span',{key:k},chip(k,true))),R('span',null,'· 빈칸 = 정리 안 됨(문제없다는 뜻 아님)'));
+  const scanned=(prods||[]).map(p=>({p,hits:exportScanProd(p)}));
+  const c=C.find(x=>x.cc===sel)||C[0];
+  const tabBtn=(v,l)=>R('button',{className:'btn'+(tab===v?' btn-p':''),onClick:()=>setTab(v),style:{fontSize:12}},l);
+  return R('div',{style:{display:'flex',flexDirection:'column',gap:12}},
+    R('div',{style:{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}},tabBtn('matrix','성분 × 나라 표'),tabBtn('prod','🧪 우리 제품 대조'),R('div',{style:{flex:1}}),legend),
+    tab==='matrix'&&R('div',{className:'card',style:{padding:0,overflow:'auto'}},
+      R('table',{style:{borderCollapse:'collapse',fontSize:12,minWidth:900,width:'100%'}},
+        R('thead',null,R('tr',null,
+          R('th',{style:{position:'sticky',left:0,background:'#F9FAFB',textAlign:'left',padding:'8px 10px',borderBottom:'1px solid var(--bd)',minWidth:170,zIndex:1}},'성분'),
+          ...C.map(x=>R('th',{key:x.cc,title:x.n,onClick:()=>setSel(x.cc),style:{padding:'8px 4px',borderBottom:'1px solid var(--bd)',background:x.cc===sel?'#FFF7ED':'#F9FAFB',cursor:'pointer',whiteSpace:'nowrap',fontSize:11}},R('div',{style:{fontWeight:800}},x.cc),R('div',{style:{fontWeight:500,color:'var(--tm)',fontSize:10}},x.n.replace(/\(.*\)/,'')))))),
+        R('tbody',null,...EXPORT_BANS.map(b=>R('tr',{key:b.k},
+          R('td',{style:{position:'sticky',left:0,background:'#fff',padding:'8px 10px',borderTop:'1px solid var(--bd)',minWidth:200,maxWidth:230,zIndex:1}},R('div',{style:{fontWeight:700}},b.n),R('div',{style:{fontSize:10.5,color:'var(--tm)'}},b.ex)),
+          ...C.map(x=>{const v=lvOf(b,x.cc),L=v&&EXPORT_LV[v[0]],on=cell&&cell.b===b.k&&cell.cc===x.cc;
+            return R('td',{key:x.cc,onClick:()=>v&&setCell(on?null:{b:b.k,cc:x.cc}),title:v?x.n+': '+v[1]:x.n+': 정리 안 됨',
+              style:{textAlign:'center',borderTop:'1px solid var(--bd)',padding:4,cursor:v?'pointer':'default',background:on?'#FDE68A':(x.cc===sel?'#FFFBF5':'transparent'),outline:on?'2px solid #B45309':'none'}},
+              L?R('span',{style:{display:'inline-block',minWidth:24,fontWeight:800,background:L.bg,color:L.fg,borderRadius:6,padding:'3px 0'}},L.s):R('span',{style:{color:'#D1D5DB'}},'·'));}))))),
+      cell&&(()=>{const b=EXPORT_BANS.find(z=>z.k===cell.b),x=C.find(z=>z.cc===cell.cc),v=lvOf(b,x.cc);return R('div',{style:{padding:'10px 12px',borderTop:'1px solid var(--bd)',background:'#FFFBEB',fontSize:12.5,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},R('b',null,x.n+' · '+b.n),chip(v[0]),R('span',null,v[1]));})(),
+      R('div',{style:{padding:'8px 12px',fontSize:11,color:'var(--tm)',borderTop:'1px solid var(--bd)'}},'칸을 누르면 이유가 나옵니다. 나라 이름을 누르면 아래에 그 나라 목록이 정리됩니다.')),
+    tab==='matrix'&&R('div',{className:'card',style:{padding:0,overflow:'hidden'}},
+      R('div',{style:{padding:'10px 12px',fontSize:13,fontWeight:800,background:'#FEF2F2'}},c.n+' — 금지·제한 성분'),
+      ...['x','c','l','o'].flatMap(lv=>EXPORT_BANS.filter(b=>(b.r[c.cc]||[])[0]===lv).map(b=>R('div',{key:b.k,style:{display:'flex',gap:10,alignItems:'flex-start',padding:'9px 12px',borderTop:'1px solid var(--bd)'}},
+        R('div',{style:{width:74,flexShrink:0}},chip(lv,true)),
+        R('div',{style:{flex:1,minWidth:0}},R('div',{style:{fontSize:13,fontWeight:700}},b.n),R('div',{style:{fontSize:12,color:'var(--tm)',lineHeight:1.5}},b.r[c.cc][1]+' · 예: '+b.ex)))))),
+    tab==='prod'&&R('div',{className:'card',style:{padding:0,overflow:'hidden'}},
+      R('div',{style:{padding:'10px 12px',display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',background:'#F9FAFB',borderBottom:'1px solid var(--bd)'}},
+        R('b',{style:{fontSize:13}},'나라'),
+        R('select',{className:'inp',value:sel,onChange:e=>setSel(e.target.value),'aria-label':'대조할 나라'},...C.map(x=>R('option',{key:x.cc,value:x.cc},x.cc+' '+x.n))),
+        R('input',{className:'inp',value:pq,onChange:e=>setPq(e.target.value),placeholder:'제품 검색','aria-label':'제품 검색',style:{flex:1,minWidth:140}}),
+        R('span',{style:{fontSize:11,color:'var(--tm)'}},'BOM 원료 이름으로 자동 대조 (포장지 제외)')),
+      prods===null?R('div',{style:{padding:20,fontSize:12,color:'var(--tm)'}},'제품 BOM 불러오는 중…'):
+      prods.length===0?R('div',{style:{padding:20,fontSize:12,color:'var(--tm)'}},'제품 BOM을 불러오지 못했습니다. 로그인 상태를 확인하고 새로고침 해 주세요.'):
+      (()=>{const rank={x:0,c:1,l:2,o:3};
+        const rows=scanned.filter(s=>!pq.trim()||(s.p.name||'').includes(pq.trim())).map(s=>{
+          const lvs=s.hits.map(h=>{const b=EXPORT_BANS.find(z=>z.k===h.k);const v=b.r[c.cc];return{b,h,lv:v?v[0]:'',why:v?v[1]:'정리 안 됨'};}).sort((a,z)=>(rank[a.lv]??2.5)-(rank[z.lv]??2.5));
+          const worst=lvs.find(z=>z.lv==='x')?'x':lvs.find(z=>z.lv==='c')?'c':lvs.find(z=>z.lv==='')?'?':lvs.find(z=>z.lv==='l')?'l':'o';
+          return{s,lvs,worst};}).sort((a,z)=>({x:0,c:1,'?':2,l:3,o:4}[a.worst])-({x:0,c:1,'?':2,l:3,o:4}[z.worst]));
+        const cnt=k=>rows.filter(r=>r.worst===k).length;
+        return R('div',null,
+          R('div',{style:{padding:'8px 12px',fontSize:12,display:'flex',gap:12,flexWrap:'wrap',borderBottom:'1px solid var(--bd)'}},
+            R('span',null,c.n+' 기준 — '),R('span',{style:{color:'#B91C1C',fontWeight:700}},'불가 '+cnt('x')),R('span',{style:{color:'#B45309',fontWeight:700}},'조건부 '+cnt('c')),R('span',{style:{color:'#6B7280',fontWeight:700}},'정리 안 됨 '+cnt('?')),R('span',{style:{color:'#047857',fontWeight:700}},'걸리는 성분 없음·표시만 '+(cnt('o')+cnt('l')))),
+          ...rows.map(({s,lvs,worst})=>R('div',{key:s.p.id,style:{padding:'9px 12px',borderTop:'1px solid var(--bd)',background:worst==='x'?'#FFF5F5':'#fff'}},
+            R('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},
+              worst==='?'?R('span',{style:{fontSize:10,fontWeight:800,background:'#F3F4F6',color:'#6B7280',borderRadius:6,padding:'1px 5px'}},'? 정리 안 됨'):chip(worst,true),
+              R('span',{style:{fontSize:13,fontWeight:700}},s.p.name)),
+            lvs.length===0?R('div',{style:{fontSize:11.5,color:'var(--tm)',marginTop:3}},'목록의 금지·제한 성분이 원료 이름에서 발견되지 않았습니다 (첨가물 세부 성분은 원료 규격서로 확인).'):
+            R('div',{style:{display:'flex',flexDirection:'column',gap:3,marginTop:5}},...lvs.map(z=>R('div',{key:z.b.k,style:{fontSize:11.5,lineHeight:1.5,display:'flex',gap:6,alignItems:'flex-start'}},
+              R('span',{style:{flexShrink:0}},z.lv?chip(z.lv,true):R('span',{style:{fontSize:10,color:'#9CA3AF'}},'?')),
+              R('span',null,R('b',null,z.b.n),' — '+z.why,R('span',{style:{color:'var(--tm)'}},' · 원료: '+z.h.hits.slice(0,4).join(', ')+(z.h.hits.length>4?' 외 '+(z.h.hits.length-4):'')))))))));})()));
+}
 function exportProgress(c,rec){
   const all=[...EXPORT_COMMON.map(x=>x.k),...c.items.map(x=>x.k)];
   const ck=(rec&&rec.checks)||{};
@@ -23880,6 +23975,7 @@ function PageGaExport({user}){
   const[meatOnly,setMeatOnly]=useState(false);
   const[memo,setMemo]=useState(null);
   const[busy,setBusy]=useState(false);
+  const[mode,setMode]=useState('ban');
   const load=async()=>{try{const d=await ckRead(EXPORT_PATH);setData({items:d.items||{},logs:d.logs||[]});setErr('');}catch(e){setErr('저장된 진행 상황을 불러오지 못했습니다. 새로고침 해 주세요.');setData({items:{},logs:[]});}};
   useEffect(()=>{load();},[]);
   useBnfSyncReload(()=>load());
@@ -23934,8 +24030,12 @@ function PageGaExport({user}){
         R('div',{style:{fontSize:12,color:'var(--tm)',marginTop:4}},'식품 수출 때 나라별로 챙길 등록·서류·표시·검역 요건과 공식 확인처. 체크·메모는 전 직원이 함께 봅니다.')),
       R('div',{style:{fontSize:11,color:'#B45309',background:'#FFFBEB',border:'1px solid #FDE68A',borderRadius:8,padding:'6px 10px',maxWidth:460,lineHeight:1.5}},
         '정리 기준일 '+EXPORT_CHECKED+' · 수출 규정은 자주 바뀝니다. 실제 선적 전에는 각 항목의 공식 확인처나 KATI, 바이어를 통해 다시 확인하세요.')),
-    err&&R('div',{style:{color:'#B91C1C',fontSize:12,marginBottom:8}},err),
-    R('div',{className:'gx-wrap',style:{display:'grid',gridTemplateColumns:'280px minmax(0,1fr)',gap:14,alignItems:'start'}},
+    R('div',{style:{display:'flex',gap:6,marginBottom:12}},
+      R('button',{className:'btn'+(mode==='ban'?' btn-p':''),onClick:()=>setMode('ban'),style:{fontSize:13,fontWeight:700}},'🚫 나라별 금지·제한 성분'),
+      R('button',{className:'btn'+(mode==='req'?' btn-p':''),onClick:()=>setMode('req'),style:{fontSize:13,fontWeight:700}},'📋 나라별 수출 요건·체크')),
+    mode==='ban'&&R(ExportBanView,{sel,setSel}),
+    err&&mode==='req'&&R('div',{style:{color:'#B91C1C',fontSize:12,marginBottom:8}},err),
+    mode==='req'&&R('div',{className:'gx-wrap',style:{display:'grid',gridTemplateColumns:'280px minmax(0,1fr)',gap:14,alignItems:'start'}},
       /* 왼쪽: 나라 목록 */
       R('div',{className:'card',style:{padding:0,overflow:'hidden'}},
         R('div',{style:{padding:10,borderBottom:'1px solid var(--bd)',display:'flex',flexDirection:'column',gap:6}},
