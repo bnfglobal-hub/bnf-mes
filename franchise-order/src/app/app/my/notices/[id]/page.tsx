@@ -17,7 +17,7 @@ export default async function NoticeDetailPage({ params }: { params: Promise<{ i
   if (!notice) notFound();
 
   return (
-    <main className="px-4 pt-4 pb-8">
+    <main className="px-4 pt-2 lg:mx-auto lg:max-w-3xl lg:pt-4 pb-8">
       <div className="flex items-center gap-2">
         <Link href="/app/my/notices" className="rounded-full p-1.5" aria-label="뒤로"><ChevronLeft size={22} /></Link>
         <h1 className="min-w-0 flex-1 truncate text-lg font-bold">공지사항</h1>

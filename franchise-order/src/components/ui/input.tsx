@@ -50,3 +50,8 @@ Select.displayName = "Select";
 export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) {
   return <label className={cn("mb-1.5 block text-sm font-medium text-gray-700", className)} {...props} />;
 }
+
+/** 이름표 + 입력칸 한 묶음 (이름표를 눌러도 입력칸이 잡힌다) */
+export function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
+  return <label className={cn("block", className)}><span className="mb-1.5 block text-sm font-medium text-gray-700">{label}</span>{children}</label>;
+}

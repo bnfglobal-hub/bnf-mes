@@ -4,7 +4,7 @@ import { Bell, ChevronRight, Megaphone, RotateCcw, Clock, Truck, CreditCard } fr
 import { requireFranchise } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { getStoreCatalog, getGeneralCatalog, getCartLines } from "@/lib/franchise-data";
+import { getCatalog, getCartLines } from "@/lib/franchise-data";
 import { loadDeliveryRule, loadHolidays, nowKst } from "@/lib/domain/order-service";
 import { canOrderToday, isBeforeCutoff, calcShipDate, formatShipDateLabel } from "@/lib/domain/delivery-date";
 import { formatNumber, formatDate } from "@/lib/utils";
@@ -20,19 +20,17 @@ export default async function HomePage() {
   const profile = await requireFranchise();
   const admin = createAdminClient();
 
-  const [{ data: store }, rule, holidays, cartLines, catalog, generalCatalog, credit] = await Promise.all([
+  const [{ data: store }, rule, holidays, cartLines, { tradeItems, generalItems, all: fullCatalog, showPrice }, credit] = await Promise.all([
     admin.from("stores").select("*").eq("id", profile.store_id).single(),
     loadDeliveryRule(),
     loadHolidays(),
     getCartLines(profile.store_id, profile.id),
-    getStoreCatalog(profile.store_id),
-    getGeneralCatalog(profile.store_id).catch(() => []),
+    getCatalog(profile.store_id),
     loadCreditStatus(profile.store_id),
   ]);
   const { data: brand } = store?.brand_id
     ? await admin.from("brands").select("name, logo_url").eq("id", store.brand_id).maybeSingle()
     : { data: null };
-  const fullCatalog = [...catalog, ...generalCatalog];
 
   const rls = await createClient(); // 공지는 RLS로 우리 가맹점 대상만 (다른 브랜드 공지 노출 방지)
   const [{ data: announcements }, { data: recentOrders }, { count: unreadCount }] = await Promise.all([
@@ -63,7 +61,7 @@ export default async function HomePage() {
   }, 0);
 
   return (
-    <main className="px-4 pt-4">
+    <main className="px-4 pt-1 lg:pt-4">
       {/* 헤더 */}
       <header className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -73,10 +71,10 @@ export default async function HomePage() {
           )}
           <div>
             <p className="text-xs text-muted">안녕하세요</p>
-            <h1 className="text-lg font-bold">{store?.name}</h1>
+            <h1 className="text-lg font-bold lg:text-2xl">{store?.name}</h1>
           </div>
         </div>
-        <Link href="/app/my/notifications" className="relative rounded-full p-2 hover:bg-gray-50" aria-label="알림">
+        <Link href="/app/my/notifications" className="relative rounded-full p-2 hover:bg-gray-50 lg:hidden" aria-label="알림">
           <Bell size={22} />
           {(unreadCount ?? 0) > 0 && (
             <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">
@@ -86,7 +84,9 @@ export default async function HomePage() {
         </Link>
       </header>
 
-      <div className="mb-3"><CreditSummary status={credit} /></div>
+      <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
+      <div>
+      {showPrice && <div className="mb-3"><CreditSummary status={credit} /></div>}
 
       {/* 주문 가능 상태 카드 */}
       <section className={`rounded-2xl p-4 ${canOrderNow ? "bg-primary-light" : "bg-gray-50"}`}>
@@ -105,11 +105,11 @@ export default async function HomePage() {
             <Truck size={15} className="text-primary" />
             {canOrderNow ? "지금 주문 시 " : "다음 출고 "}{formatShipDateLabel(shipDate)}
           </div>
-          <div className="col-span-2 flex items-center gap-1.5 text-gray-700">
+          {showPrice && <div className="col-span-2 flex items-center gap-1.5 text-gray-700">
             <CreditCard size={15} className="text-primary" />
             최소 주문금액 {formatNumber(Number(store?.min_order_amount ?? 0))}원
             {store?.min_amount_basis === "WITH_VAT" ? " (VAT 포함)" : " (공급가 기준)"}
-          </div>
+          </div>}
         </div>
       </section>
 
@@ -118,7 +118,7 @@ export default async function HomePage() {
         <Link href="/app/cart" className="lift animate-spring-in mt-3 flex items-center justify-between rounded-2xl border border-brand-200 bg-surface p-4 active:bg-brand-50">
           <span className="text-sm font-medium">장바구니 {cartLines.length}개 상품</span>
           <span className="flex items-center text-[15px] font-bold text-primary">
-            <CountUp value={cartTotal} suffix="원" /> <ChevronRight size={18} />
+            {showPrice ? <CountUp value={cartTotal} suffix="원" /> : "보기"} <ChevronRight size={18} />
           </span>
         </Link>
       )}
@@ -144,8 +144,10 @@ export default async function HomePage() {
         </section>
       )}
 
+      </div>
+      <div>
       {/* 최근 주문 */}
-      <section className="mt-5">
+      <section className="mt-5 lg:mt-0">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-[15px] font-bold">최근 주문</h2>
           <Link href="/app/orders" className="text-xs text-muted">전체보기</Link>
@@ -159,7 +161,7 @@ export default async function HomePage() {
                 <Link href={`/app/orders/${o.id}`} className="flex items-center justify-between">
                   <div>
                     <p className="text-sm font-semibold">{o.order_no}</p>
-                    <p className="mt-0.5 text-xs text-muted">{formatDate(o.ordered_at)} · {formatNumber(Number(o.total_amount))}원</p>
+                    <p className="mt-0.5 text-xs text-muted">{formatDate(o.ordered_at)}{showPrice ? ` · ${formatNumber(Number(o.total_amount))}원` : ""}</p>
                   </div>
                   <Badge className={ORDER_STATUS_COLOR[o.status]}>{ORDER_STATUS_LABEL[o.status]}</Badge>
                 </Link>
@@ -175,20 +177,22 @@ export default async function HomePage() {
       </section>
 
       {/* 바로가기 */}
-      <section className="mb-4 mt-5 grid grid-cols-3 gap-2">
+      <section className="mb-4 mt-5 grid auto-cols-fr grid-flow-col gap-2">
         <Link href="/app/products?filter=FREQUENT" className="lift rounded-2xl bg-primary-light p-3.5 active:scale-[0.97] active:bg-brand-100">
           <p className="text-sm font-bold text-primary">자주 주문</p>
           <p className="mt-0.5 text-xs text-muted">빠른 재주문</p>
         </Link>
         <Link href="/app/products" className="lift rounded-2xl bg-gray-50 p-3.5 active:scale-[0.97] active:bg-gray-100">
           <p className="text-sm font-bold">거래 품목</p>
-          <p className="mt-0.5 text-xs text-muted">{catalog.length}개 상품</p>
+          <p className="mt-0.5 text-xs text-muted">{tradeItems.length}개 상품</p>
         </Link>
-        <Link href="/app/products?tab=general" className="lift rounded-2xl bg-gray-50 p-3.5 active:scale-[0.97] active:bg-gray-100">
-          <p className="text-sm font-bold">공산품</p>
-          <p className="mt-0.5 text-xs text-muted">{generalCatalog.length}개 상품</p>
-        </Link>
+        {generalItems.length > 0 && <Link href="/app/products?tab=general" className="lift rounded-2xl bg-gray-50 p-3.5 active:scale-[0.97] active:bg-gray-100">
+          <p className="text-sm font-bold">범용 상품</p>
+          <p className="mt-0.5 text-xs text-muted">{generalItems.length}개 상품</p>
+        </Link>}
       </section>
+      </div>
+      </div>
     </main>
   );
 }

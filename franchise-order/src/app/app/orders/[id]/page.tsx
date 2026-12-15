@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { requireFranchise } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { canSeePrices } from "@/lib/domain/visibility-data";
 import { formatDateTime, formatNumber } from "@/lib/utils";
 import { ORDER_STATUS_LABEL, ORDER_STATUS_COLOR, STORAGE_LABEL, STORAGE_COLOR } from "@/lib/constants";
 import { Badge } from "@/components/ui/badge";
@@ -28,16 +29,20 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const { data: storeRow } = await admin.from("stores").select("order_cutoff").eq("id", profile.store_id).single();
   const editable = (await canStoreEditOrder(order, storeRow ?? {})).ok;
 
+  const showPrice = order.statement_type !== "QTY_ONLY" && (await canSeePrices(profile.store_id));
+
   const shipTo = order.ship_to as { address1?: string; address2?: string; receiver?: string; phone?: string } | null;
 
   return (
-    <main className="px-4 pt-4 pb-8">
+    <main className="px-4 pt-2 pb-8 lg:pt-4">
       <div className="flex items-center gap-2">
         <Link href="/app/orders" className="rounded-full p-1.5 hover:bg-gray-50" aria-label="뒤로"><ChevronLeft size={22} /></Link>
         <h1 className="text-lg font-bold">{order.order_no}</h1>
         <Badge className={ORDER_STATUS_COLOR[order.status]}>{ORDER_STATUS_LABEL[order.status]}</Badge>
       </div>
 
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-6">
+      <div className="min-w-0">
       <section className="mt-4 rounded-2xl border border-border bg-surface p-4 text-sm">
         <div className="flex justify-between py-0.5"><span className="text-muted">주문일시</span><span>{formatDateTime(order.ordered_at)}</span></div>
         <div className="flex justify-between py-0.5"><span className="text-muted">출고 예정일</span><span>{order.planned_ship_date ?? "-"}</span></div>
@@ -51,7 +56,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         <h2 className="mb-2 text-[15px] font-bold">주문 상품 ({order.order_items.length})</h2>
         <ul className="space-y-2">
           {order.order_items.map((it: Record<string, unknown>) => {
-            const snap = it.product_snapshot as { name: string; spec?: string; storage_type?: string; box_qty?: number | null };
+            const snap = it.product_snapshot as { name: string; spec?: string; storage_type?: string; box_qty?: number | null; order_unit?: string | null };
             return (
               <li key={it.id as string} className="rounded-xl border border-border bg-surface px-3.5 py-3">
                 <div className="flex items-center justify-between gap-2">
@@ -61,14 +66,14 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                       <p className="truncate text-sm font-semibold">{snap.name}</p>
                     </div>
                     <p className="mt-0.5 text-xs text-muted">
-                      {snap.spec} · {formatNumber(Number(it.unit_price))}원 × {String(it.qty)}
+                      {snap.spec ? `${snap.spec} · ` : ""}{showPrice && Number(it.unit_price) > 0 ? `${formatNumber(Number(it.unit_price))}원 × ` : ""}{String(it.qty)}{snap.order_unit ?? ""}
                       {Number(it.shipped_qty) > 0 && Number(it.shipped_qty) !== Number(it.qty) ? ` (출고 ${it.shipped_qty})` : ""}
                       {snap.box_qty && snap.box_qty > 1 && Number(it.qty) >= snap.box_qty ? ` · ${Math.floor(Number(it.qty) / snap.box_qty)}박스` : ""}
                     </p>
-                    {Boolean(it.price_pending) && <p className="mt-0.5 text-[11px] font-semibold text-amber-700">시가 · 출고 시 단가 확정 예정</p>}
+                    {showPrice && Boolean(it.price_pending) && <p className="mt-0.5 text-[11px] font-semibold text-amber-700">시가 · 출고 시 단가 확정 예정</p>}
                     {Boolean(it.trace_no) && <p className="mt-0.5 text-[11px] text-muted">이력번호 {String(it.trace_no)}</p>}
                   </div>
-                  <p className="shrink-0 text-sm font-bold">{formatNumber(Number(it.supply_amount) + Number(it.vat_amount))}원</p>
+                  {showPrice && <p className="shrink-0 text-sm font-bold tabular-nums">{formatNumber(Number(it.supply_amount) + Number(it.vat_amount))}원</p>}
                 </div>
               </li>
             );
@@ -76,12 +81,14 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         </ul>
       </section>
 
-      <section className="mt-3 rounded-2xl bg-gray-50 p-4 text-sm">
+      </div>
+      <div>
+      {showPrice && <section className="mt-3 rounded-2xl bg-gray-50 p-4 text-sm lg:mt-4">
         <div className="flex justify-between py-0.5"><span className="text-muted">공급가</span><span>{formatNumber(Number(order.supply_amount))}원</span></div>
         <div className="flex justify-between py-0.5"><span className="text-muted">부가세</span><span>{formatNumber(Number(order.vat_amount))}원</span></div>
         <div className="flex justify-between py-0.5"><span className="text-muted">배송비</span><span>{Number(order.delivery_fee) === 0 ? "무료" : formatNumber(Number(order.delivery_fee)) + "원"}</span></div>
         <div className="mt-1 flex justify-between border-t border-gray-200 pt-2 text-base font-bold"><span>총 금액</span><span className="text-primary">{formatNumber(Number(order.total_amount))}원</span></div>
-      </section>
+      </section>}
 
       {(order.shipments ?? []).length > 0 && (
         <section className="mt-3 rounded-2xl border border-border bg-surface p-4 text-sm">
@@ -121,12 +128,15 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         {editable && (
           <OrderEdit
             orderId={order.id}
+            showPrice={showPrice}
             lines={order.order_items.map((it: Record<string, unknown>) => ({
-              id: it.id as string, name: (it.product_snapshot as { name: string }).name, qty: Number(it.qty), unitPrice: Number(it.unit_price),
+              id: it.id as string, name: (it.product_snapshot as { name: string }).name, qty: Number(it.qty), unitPrice: showPrice ? Number(it.unit_price) : 0,
             }))}
           />
         )}
         {["PENDING", "CONFIRMED"].includes(order.status) && <CancelRequestButton orderId={order.id} />}
+      </div>
+      </div>
       </div>
     </main>
   );

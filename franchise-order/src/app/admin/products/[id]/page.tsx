@@ -19,6 +19,8 @@ async function updateProduct(formData: FormData) {
   if (!before) return;
   const patch = {
     name: String(formData.get("name") ?? "").trim(),
+    category_id: String(formData.get("category_id") ?? "") || null,
+    brand_id: String(formData.get("brand_id") ?? "") || null,
     ecount_item_code: String(formData.get("ecount_item_code") ?? "").trim() || null,
     spec: String(formData.get("spec") ?? "").trim() || null,
     barcode: String(formData.get("barcode") ?? "").trim() || null,
@@ -90,16 +92,18 @@ export default async function ProductEditPage({ params }: { params: Promise<{ id
   const admin = createAdminClient();
   const { data: p } = await admin.from("products").select("*").eq("id", id).single();
   if (!p) notFound();
-  const [{ data: suppliers }, { data: warehouses }, { data: setItems }, { data: allProducts }] = await Promise.all([
+  const [{ data: suppliers }, { data: warehouses }, { data: setItems }, { data: allProducts }, { data: categories }, { data: brands }] = await Promise.all([
     admin.from("suppliers").select("id, name").eq("is_active", true).order("name"),
     admin.from("warehouses").select("id, name").eq("is_active", true).order("name"),
     admin.from("product_set_items").select("id, qty, products:component_product_id(name, spec)").eq("set_product_id", id),
     p.is_set ? admin.from("products").select("id, name, spec").eq("is_active", true).eq("is_set", false).neq("id", id).order("name") : Promise.resolve({ data: [] as { id: string; name: string; spec: string | null }[] }),
+    admin.from("product_categories").select("id, name").order("sort_order").order("name"),
+    admin.from("brands").select("id, name").order("name"),
   ]);
 
   const CHECKS = [
     { name: "is_active", label: "사용", checked: p.is_active },
-    { name: "is_general", label: "공산품 (전 거래처 공용)", checked: p.is_general },
+    { name: "is_general", label: "범용 상품 (끄면 프랜차이즈 전용상품)", checked: p.is_general },
     { name: "is_soldout", label: "품절", checked: p.is_soldout },
     { name: "is_discontinued", label: "판매중지", checked: p.is_discontinued },
     { name: "is_new", label: "신상품", checked: p.is_new },
@@ -125,6 +129,18 @@ export default async function ProductEditPage({ params }: { params: Promise<{ id
           <div><Label>규격</Label><Input name="spec" defaultValue={p.spec ?? ""} maxLength={50} /></div>
           <div><Label>바코드</Label><Input name="barcode" defaultValue={p.barcode ?? ""} maxLength={30} /></div>
           <div><Label>정렬순서</Label><Input name="sort_order" type="number" defaultValue={p.sort_order} /></div>
+          <div><Label>분류</Label>
+            <Select name="category_id" defaultValue={p.category_id ?? ""}>
+              <option value="">분류 없음</option>
+              {(categories ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </Select>
+          </div>
+          <div><Label>전용 브랜드</Label>
+            <Select name="brand_id" defaultValue={p.brand_id ?? ""}>
+              <option value="">정하지 않음</option>
+              {(brands ?? []).map((b) => <option key={b.id} value={b.id}>{b.name} 매장에만</option>)}
+            </Select>
+          </div>
           <div><Label>보관구분</Label>
             <Select name="storage_type" defaultValue={p.storage_type}>
               <option value="ROOM">상온</option><option value="CHILLED">냉장</option><option value="FROZEN">냉동</option>

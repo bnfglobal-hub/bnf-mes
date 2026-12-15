@@ -10,7 +10,7 @@ import { formatNumber } from "@/lib/utils";
 interface Line { id: string; name: string; qty: number; unitPrice: number }
 
 /** 가맹점: 접수 상태·마감 전 주문 수량 직접 수정 */
-export function OrderEdit({ orderId, lines }: { orderId: string; lines: Line[] }) {
+export function OrderEdit({ orderId, lines, showPrice }: { orderId: string; lines: Line[]; showPrice: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [qty, setQty] = useState<Record<string, number>>(Object.fromEntries(lines.map((l) => [l.id, l.qty])));
@@ -47,7 +47,7 @@ export function OrderEdit({ orderId, lines }: { orderId: string; lines: Line[] }
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-right text-sm text-muted">공급가 합계 {formatNumber(total)}원</p>
+      {showPrice && <p className="mt-3 text-right text-sm text-muted">공급가 합계 {formatNumber(total)}원</p>}
       {error && <p className="mt-2 text-xs text-danger">{error}</p>}
       <div className="mt-3 flex gap-2">
         <Button variant="outline" className="flex-1" disabled={pending} onClick={() => setOpen(false)}>닫기</Button>

@@ -24,7 +24,7 @@ export default async function RoutesPage({ searchParams }: { searchParams: Promi
             <button className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white">조회</button>
           </form>
           <Link href={`/admin/statements?date=${date}`} className="flex h-9 items-center rounded-xl border border-border bg-surface px-3 text-sm font-semibold">거래명세서 일괄</Link>
-          <Link href={`/admin/routes/export?date=${date}`} className="flex h-9 items-center rounded-xl border border-border bg-surface px-3 text-sm font-semibold">엑셀(CSV)</Link>
+          <Link prefetch={false} href={`/admin/routes/export?date=${date}`} className="flex h-9 items-center rounded-xl border border-border bg-surface px-3 text-sm font-semibold">엑셀(CSV)</Link>
           <PrintButton />
         </div>
       </div>
@@ -48,7 +48,7 @@ export default async function RoutesPage({ searchParams }: { searchParams: Promi
                   <tr key={s.id} className="border-b border-gray-100 align-top">
                     <td className="py-2 pr-2">{i + 1}</td>
                     <td className="py-2 pr-3 font-semibold">{s.storeName}<div className="text-xs font-normal text-muted">{s.orderNo}</div></td>
-                    <td className="py-2 pr-3 text-xs">{s.address}<br />{s.phone}</td>
+                    <td className="py-2 pr-3 text-xs">{s.address}<br />{s.phone}{s.door && <div className="mt-0.5 font-bold text-foreground">출입문 {s.door}</div>}</td>
                     <td className="py-2 pr-3 text-xs">{s.items.map((it) => `${it.name} ${it.qty}${it.unit}`).join(", ")}</td>
                     <td className="py-2 pr-3 text-right tabular-nums">{formatNumber(s.boxCount)}</td>
                     <td className="py-2 pr-3 text-xs">{s.memo ?? ""}</td>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { loadDoorPasswords } from "@/lib/domain/address-data";
 import { formatDateTime, formatNumber } from "@/lib/utils";
 import { ORDER_STATUS_LABEL, ORDER_STATUS_COLOR } from "@/lib/constants";
 import { Badge } from "@/components/ui/badge";
@@ -15,12 +16,14 @@ export default async function ShippingPage() {
 
   const [{ data: ready }, { data: shipped }] = await Promise.all([
     admin.from("orders")
-      .select("id, order_no, planned_ship_date, total_amount, stores(name, delivery_zone), order_items(qty, shipped_qty)")
+      .select("id, order_no, store_id, address_id, planned_ship_date, total_amount, stores(name, delivery_zone), order_items(qty, shipped_qty)")
       .in("status", ["PICKED", "PARTIALLY_SHIPPED"]).order("planned_ship_date"),
     admin.from("orders")
-      .select("id, order_no, status, shipped_at, total_amount, stores(name), shipments(driver_name, tracking_no, departed_at)")
+      .select("id, order_no, store_id, address_id, status, shipped_at, total_amount, stores(name), shipments(driver_name, tracking_no, departed_at)")
       .eq("status", "SHIPPED").order("shipped_at", { ascending: false }).limit(30),
   ]);
+
+  const doors = await loadDoorPasswords([...(ready ?? []), ...(shipped ?? [])]);
 
   return (
     <div>
@@ -52,6 +55,7 @@ export default async function ShippingPage() {
                           {(o.stores as { delivery_zone?: string } | null)?.delivery_zone ? ` · ${(o.stores as { delivery_zone?: string }).delivery_zone}권역` : ""}
                           {shortage && <span className="ml-1 font-semibold text-amber-600">· 부분출고 (수량 부족)</span>}
                         </p>
+                        {doors.get(o.id) && <p className="mt-0.5 text-xs font-bold">출입문 {doors.get(o.id)}</p>}
                       </div>
                       <ShipmentForm orderId={o.id} />
                     </div>
@@ -81,7 +85,7 @@ export default async function ShippingPage() {
                     return (
                       <tr key={o.id} className="border-b border-gray-50">
                         <td className="py-2 pr-3 font-semibold">{o.order_no}</td>
-                        <td className="py-2 pr-3">{(o.stores as { name?: string } | null)?.name}</td>
+                        <td className="py-2 pr-3">{(o.stores as { name?: string } | null)?.name}{doors.get(o.id) && <div className="text-xs font-bold">출입문 {doors.get(o.id)}</div>}</td>
                         <td className="py-2 pr-3 text-gray-600">{formatDateTime(o.shipped_at)}</td>
                         <td className="py-2 pr-3 text-gray-600">{sh?.driver_name ?? "-"} {sh?.tracking_no ? `/ ${sh.tracking_no}` : ""}</td>
                         <td className="py-2 pr-3"><Badge className={ORDER_STATUS_COLOR[o.status]}>{ORDER_STATUS_LABEL[o.status]}</Badge></td>

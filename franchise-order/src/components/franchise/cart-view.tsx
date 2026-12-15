@@ -23,18 +23,22 @@ interface StoreCfg {
 }
 
 export function CartView({
-  catalog, cartLines, addresses, store, plannedShipDate,
+  catalog, cartLines, addresses, store, storeId, storeAddress, showPrice, plannedShipDate,
 }: {
   catalog: CatalogItem[];
   cartLines: { productId: string; qty: number }[];
   addresses: { id: string; label: string; address1: string; address2: string | null; is_default: boolean }[];
   store: StoreCfg;
+  storeId: string;
+  /** 매장 기본 주소 (배송지를 고르지 않으면 여기로 간다) */
+  storeAddress: string | null;
+  showPrice: boolean;
   plannedShipDate: string;
 }) {
   const router = useRouter();
   const [lines, setLines] = useState(cartLines);
   const [memo, setMemo] = useState("");
-  const [addressId, setAddressId] = useState<string | undefined>(addresses.find((a) => a.is_default)?.id);
+  const [addressId, setAddressId] = useState<string | undefined>((addresses.find((a) => a.is_default) ?? (storeAddress ? undefined : addresses[0]))?.id);
   const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<{ orderNo: string; shipDate?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +59,9 @@ export function CartView({
 
   const minCheck = checkMinOrderAmount(totals, store.minOrderAmount, store.minAmountBasis);
   const hasSoldout = entries.some((e) => e.item.isSoldout);
-  const canSubmit = entries.length > 0 && minCheck.ok && !store.orderBlocked && !pending;
+  // 수량만 거래하는 매장은 화면에 금액이 없으므로 최소 주문금액은 서버가 확인한다
+  const minOk = !showPrice || minCheck.ok;
+  const canSubmit = entries.some((e) => !e.item.isSoldout) && minOk && !store.orderBlocked && !pending;
 
   const setQty = (item: CatalogItem, qty: number) => {
     const clamped = Math.max(0, Math.min(qty, item.maxQty ?? 9999));
@@ -74,6 +80,7 @@ export function CartView({
         memo: memo || undefined,
         addressId,
         clientRequestId: requestIdRef.current,
+        storeId,
       });
       if (r.ok && r.orderNo) {
         setResult({ orderNo: r.orderNo, shipDate: r.plannedShipDate });
@@ -121,8 +128,9 @@ export function CartView({
   for (const e of entries) (grouped[e.item.storageType] ??= []).push(e);
 
   return (
-    <div className="pb-40">
-      <div className="flex items-center justify-between px-4 pt-2">
+    <div className="pb-40 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-6 lg:px-4 lg:pb-6">
+      <div className="min-w-0">
+      <div className="flex items-center justify-between px-4 pt-2 lg:px-0">
         <p className="text-sm text-muted">{entries.length}개 상품</p>
         <button
           onClick={() => { setLines([]); startTransition(async () => { await clearCartAction(); }); }}
@@ -133,7 +141,7 @@ export function CartView({
       </div>
 
       {(["FROZEN", "CHILLED", "ROOM"] as const).filter((s) => grouped[s]?.length).map((storage) => (
-        <section key={storage} className="mt-3 px-4">
+        <section key={storage} className="mt-3 px-4 lg:px-0">
           <Badge className={STORAGE_COLOR[storage]}>{STORAGE_LABEL[storage]}</Badge>
           <ul className="mt-2 space-y-2">
             {grouped[storage].map(({ line, item }) => (
@@ -141,10 +149,10 @@ export function CartView({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate text-[15px] font-semibold">{item.name}</p>
-                    <p className="text-xs text-muted">{item.spec} · {formatNumber(item.unitPrice)}원 {item.taxType === "TAXABLE" ? "(VAT 별도)" : "(면세)"}</p>
+                    <p className="text-xs text-muted">{[item.spec, !showPrice ? item.orderUnit : item.unitPrice > 0 ? `${formatNumber(item.unitPrice)}원 ${item.taxType === "TAXABLE" ? "(VAT 별도)" : "(면세)"}` : "출고할 때 단가 확정"].filter(Boolean).join(" · ")}</p>
                     {item.isSoldout && <p className="mt-1 text-xs font-semibold text-danger">품절 — 주문에서 제외됩니다</p>}
                   </div>
-                  <button onClick={() => setQty(item, 0)} className="p-1.5 text-gray-300" aria-label="삭제">
+                  <button onClick={() => setQty(item, 0)} className="p-1.5 text-gray-300" aria-label={`${item.name} 빼기`}>
                     <Trash2 size={17} />
                   </button>
                 </div>
@@ -159,7 +167,7 @@ export function CartView({
                       />
                       <button className="flex h-10 w-10 items-center justify-center text-primary" onClick={() => setQty(item, line.qty + item.qtyStep)} aria-label="증가"><Plus size={16} /></button>
                     </div>
-                    <p className="text-[15px] font-bold">{formatNumber(item.unitPrice * line.qty)}원</p>
+                    {showPrice && item.unitPrice > 0 && <p className="text-[15px] font-bold tabular-nums">{formatNumber(item.unitPrice * line.qty)}원</p>}
                   </div>
                 )}
               </li>
@@ -168,15 +176,33 @@ export function CartView({
         </section>
       ))}
 
+      </div>
+
+      {/* PC: 오른쪽에 붙어 있는 발주 정보 */}
+      <div className="lg:sticky lg:top-20 lg:rounded-2xl lg:border lg:border-border lg:bg-surface lg:p-1">
       {/* 배송지 / 메모 */}
-      <section className="mt-5 px-4">
-        {addresses.length > 0 && (
+      <section className="mt-5 px-4 lg:mt-4">
+        {addresses.length === 0 && !storeAddress && (
+          <p className="mb-3 rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-700">등록된 배송지가 없어요. <Link href="/app/my/addresses" className="font-semibold underline">배송지 등록하기</Link></p>
+        )}
+        {(addresses.length > 0 || storeAddress) && (
           <div className="mb-3">
             <p className="mb-1.5 text-sm font-semibold">배송지</p>
             <div className="space-y-1.5">
+              {storeAddress && (
+                <button
+                  type="button" aria-pressed={!addressId}
+                  onClick={() => setAddressId(undefined)}
+                  className={`w-full rounded-xl border px-3.5 py-3 text-left text-sm ${!addressId ? "border-primary bg-primary-light" : "border-border bg-surface"}`}
+                >
+                  <span className="font-semibold">매장</span>
+                  <span className="ml-2 text-muted">{storeAddress}</span>
+                </button>
+              )}
               {addresses.map((a) => (
                 <button
                   key={a.id}
+                  type="button" aria-pressed={addressId === a.id}
                   onClick={() => setAddressId(a.id)}
                   className={`w-full rounded-xl border px-3.5 py-3 text-left text-sm ${addressId === a.id ? "border-primary bg-primary-light" : "border-border bg-surface"}`}
                 >
@@ -193,38 +219,39 @@ export function CartView({
 
       {/* 금액 요약 */}
       <section className="mt-4 px-4">
-        <div className="rounded-2xl bg-gray-50 p-4 text-sm">
+        {showPrice && <div className="rounded-2xl bg-gray-50 p-4 text-sm">
           <div className="flex justify-between py-0.5"><span className="text-muted">공급가</span><span>{formatNumber(totals.supplyAmount)}원</span></div>
           <div className="flex justify-between py-0.5"><span className="text-muted">부가세</span><span>{formatNumber(totals.vatAmount)}원</span></div>
           <div className="flex justify-between py-0.5"><span className="text-muted">배송비</span><span>{totals.deliveryFee === 0 ? "무료" : `${formatNumber(totals.deliveryFee)}원`}</span></div>
           <div className="mt-1.5 flex justify-between border-t border-gray-200 pt-2 text-base font-bold">
             <span>결제 예정금액</span><span className="text-primary">{formatNumber(totals.totalAmount)}원</span>
           </div>
-        </div>
+        </div>}
         {hasSoldout && <p className="mt-2 text-xs text-amber-600">품절 상품은 주문에서 자동 제외됩니다.</p>}
       </section>
 
       {/* 하단 고정 주문 바 */}
-      <div className="fixed inset-x-0 bottom-[56px] z-30 mx-auto max-w-lg border-t border-border bg-surface px-4 py-3">
-        {!minCheck.ok && (
+      <div className="fixed inset-x-0 bottom-[56px] z-30 mx-auto max-w-lg border-t border-border bg-surface px-4 py-3 lg:static lg:z-auto lg:max-w-none lg:border-0 lg:bg-transparent">
+        {!minOk && (
           <p className="mb-2 text-center text-[13px] font-semibold text-danger">
             최소 주문금액 {formatNumber(store.minOrderAmount)}원까지 <u>{formatNumber(minCheck.shortage)}원</u> 남았습니다.
           </p>
         )}
         {error && <p className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-center text-[13px] text-danger">{error}</p>}
         <Button size="lg" className="w-full" disabled={!canSubmit} onClick={() => setConfirming(true)}>
-          {store.orderBlocked ? "주문 차단됨 (본사 문의)" : `${formatNumber(totals.totalAmount)}원 주문하기`}
+          {store.orderBlocked ? "주문 차단됨 (본사 문의)" : showPrice ? `${formatNumber(totals.totalAmount)}원 주문하기` : "주문하기"}
         </Button>
+      </div>
       </div>
 
       {/* 최종 확인 모달 */}
       {confirming && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={() => !pending && setConfirming(false)}>
-          <div className="w-full max-w-lg rounded-t-3xl bg-surface p-5 pb-safe sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" role="dialog" aria-modal="true" aria-label="주문 확인" onClick={() => !pending && setConfirming(false)}>
+          <div className="w-full max-w-lg rounded-t-3xl bg-surface p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-lg font-bold">주문을 확정할까요?</h3>
             <div className="mt-3 rounded-xl bg-gray-50 p-3.5 text-sm">
               <div className="flex justify-between py-0.5"><span className="text-muted">상품</span><span>{entries.filter((e) => !e.item.isSoldout).length}개 품목</span></div>
-              <div className="flex justify-between py-0.5"><span className="text-muted">총 금액</span><span className="font-bold">{formatNumber(totals.totalAmount)}원</span></div>
+              {showPrice && <div className="flex justify-between py-0.5"><span className="text-muted">총 금액</span><span className="font-bold">{formatNumber(totals.totalAmount)}원</span></div>}
               <div className="flex justify-between py-0.5"><span className="text-muted">예상 출고일</span><span>{plannedShipDate}</span></div>
             </div>
             <div className="mt-4 flex gap-2">

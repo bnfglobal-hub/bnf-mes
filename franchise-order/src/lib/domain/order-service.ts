@@ -3,7 +3,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { calcLine, calcOrderTotals, checkMinOrderAmount, resolveUnitPrice, validateQty, type TaxType, type MinAmountBasis } from "./pricing";
 import { calcShipDate, canOrderToday, isBeforeCutoff, formatYmd, type DeliveryRule } from "./delivery-date";
 import { notifyAdmins, notifyStore } from "@/lib/notify";
-import { queueOrderPush } from "@/lib/ecount/service";
+import { ensureSaleVouchers, hasSentVoucher } from "@/lib/ecount/service";
+import { loadVisibleProducts } from "./visibility-data";
 import { auditLog } from "@/lib/audit";
 import { loadCreditStatus } from "./credit-data";
 import { checkCredit } from "./credit";
@@ -84,7 +85,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   const productIds = input.items.map((i) => i.productId);
   const { data: sps } = await admin
     .from("store_products")
-    .select("*, products(*)")
+    .select("*")
     .eq("store_id", input.storeId)
     .in("product_id", productIds);
   const spMap = new Map((sps ?? []).map((sp) => [sp.product_id, sp]));
@@ -102,13 +103,12 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   for (const p of prices ?? []) if (!priceMap.has(p.product_id)) priceMap.set(p.product_id, Number(p.price));
   const gradeMap = await loadGradePrices(store.price_grade_id, productIds);
 
-  // 공산품(전 거래처 공용)은 가맹점 매핑 없이 주문 가능
-  const unmappedIds = input.items.filter((i) => !spMap.has(i.productId)).map((i) => i.productId);
-  const generalMap = new Map(); // 품목 row (supabase 미타입 결과)
-  if (unmappedIds.length > 0) {
-    const { data: generals } = await admin.from("products").select("*").in("id", unmappedIds).eq("is_general", true);
-    for (const g of generals ?? []) generalMap.set(g.id, g);
-  }
+  // 이 매장에 허용된 품목만 주문할 수 있다 (기존 거래품목 + 관리자가 허용한 범용 상품)
+  const visible = await loadVisibleProducts(input.storeId);
+  if (productIds.some((id) => !visible.has(id))) return { ok: false, error: "취급하지 않는 상품이 포함되어 있습니다." };
+  const { data: productRows } = await admin.from("products").select("*").in("id", productIds);
+  const productMap = new Map((productRows ?? []).map((p) => [p.id, p]));
+  const qtyOnly = store.statement_type === "QTY_ONLY";
 
   const lines: {
     productId: string; qty: number; unitPrice: number; taxType: TaxType; snapshot: object; supply: number; vat: number;
@@ -116,9 +116,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   }[] = [];
   for (const item of input.items) {
     const sp = spMap.get(item.productId);
-    const general = generalMap.get(item.productId);
-    if ((!sp || !sp.is_visible) && !general) return { ok: false, error: "취급하지 않는 상품이 포함되어 있습니다." };
-    const p = sp?.products ?? general;
+    const p = productMap.get(item.productId);
     if (!p || !p.is_active || p.is_discontinued) return { ok: false, error: `판매 중지된 상품입니다: ${p?.name ?? item.productId}` };
     if (p.is_soldout || sp?.is_soldout) return { ok: false, error: `품절된 상품입니다: ${p.name}` };
     // 적용 기간 (취급상품 매핑에만 해당)
@@ -143,7 +141,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
     lines.push({
       productId: item.productId, qty: item.qty, unitPrice, taxType: p.tax_type as TaxType,
       supply: amounts.supplyAmount, vat: amounts.vatAmount,
-      pricePending: !!p.is_market_price,
+      pricePending: !!p.is_market_price || unitPrice <= 0, // 단가가 없으면 본사가 단가를 확정한 뒤 전표를 보낸다
       costPrice: p.cost_price != null ? Number(p.cost_price) : null,
       supplierId: p.supplier_id ?? null,
       snapshot: {
@@ -166,13 +164,14 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   );
   const minCheck = checkMinOrderAmount(totals, Number(store.min_order_amount), store.min_amount_basis as MinAmountBasis);
   if (!minCheck.ok && !input.allowBelowMinimum) {
+    if (qtyOnly) return { ok: false, error: "최소 주문금액에 못 미칩니다. 수량을 늘리거나 본사에 문의해 주세요." };
     return { ok: false, error: `최소 주문금액 ${Number(store.min_order_amount).toLocaleString()}원까지 ${minCheck.shortage.toLocaleString()}원 남았습니다.` };
   }
 
   // 5-1) 선입금 잔액 / 외상 한도
   if (!input.allowBelowMinimum) {
     const credit = checkCredit(await loadCreditStatus(input.storeId), totals.totalAmount);
-    if (!credit.ok) return { ok: false, error: credit.message };
+    if (!credit.ok) return { ok: false, error: qtyOnly ? "주문 한도를 넘었습니다. 본사에 문의해 주세요." : credit.message };
   }
 
   // 6) 배송지 스냅샷
@@ -180,9 +179,13 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
     postal_code: store.postal_code, address1: store.address1, address2: store.address2,
     receiver: store.manager_name ?? store.name, phone: store.phone, delivery_note: store.delivery_note,
   };
+  // 출입문 비밀번호는 여기(ship_to)에 넣지 않는다 — ship_to 는 프랜차이즈 본사·협력사도 볼 수 있다.
+  let addressId: string | null = null;
   if (input.addressId) {
     const { data: addr } = await admin.from("addresses").select("*").eq("id", input.addressId).eq("store_id", input.storeId).single();
-    if (addr) shipTo = {
+    if (!addr) return { ok: false, error: "배송지를 다시 선택해 주세요." };
+    addressId = addr.id;
+    shipTo = {
       postal_code: addr.postal_code, address1: addr.address1, address2: addr.address2,
       receiver: addr.receiver, phone: addr.phone, delivery_note: addr.delivery_note,
     };
@@ -213,6 +216,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
     total_amount: totals.totalAmount,
     memo: input.memo ?? null,
     ship_to: shipTo,
+    address_id: addressId,
+    statement_type: store.statement_type,
     status: "PENDING",
     erp_status: "NOT_READY",
     client_request_id: input.clientRequestId,
@@ -226,11 +231,15 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
     return { ok: false, error: "주문 저장에 실패했습니다. 다시 시도해주세요." };
   }
 
-  await admin.from("order_items").insert(lines.map((l) => ({
+  const { error: itemsError } = await admin.from("order_items").insert(lines.map((l) => ({
     order_id: order.id, product_id: l.productId, product_snapshot: l.snapshot,
     qty: l.qty, unit_price: l.unitPrice, supply_amount: l.supply, vat_amount: l.vat,
     price_pending: l.pricePending, cost_price: l.costPrice, supplier_id: l.supplierId,
   })));
+  if (itemsError) {
+    await admin.from("orders").delete().eq("id", order.id); // 품목 없는 빈 주문이 남지 않게 방금 만든 주문을 거둔다
+    return { ok: false, error: "주문 저장에 실패했습니다. 다시 시도해주세요." };
+  }
 
   // 9) 재고 예약
   await admin.from("inventory_reservations").insert(lines.map((l) => ({
@@ -245,10 +254,21 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   const { data: cart } = await admin.from("carts").select("id").eq("store_id", input.storeId).eq("profile_id", input.profileId).maybeSingle();
   if (cart) await admin.from("cart_items").delete().eq("cart_id", cart.id);
 
+  // 11) 이카운트 판매전표 작업 등록 (실패해도 발주는 유지 — 관리자에게 알림)
+  await syncVouchers(order.id, orderNo);
+
   await notifyAdmins("ORDER_PLACED", `새 발주 접수: ${store.name}`, `${orderNo} · ${totals.totalAmount.toLocaleString()}원`, `/admin/orders/${order.id}`);
   await auditLog({ actorId: input.profileId, action: "ORDER_CREATE", entity: "orders", entityId: order.id, after: { orderNo, total: totals.totalAmount } });
 
   return { ok: true, orderId: order.id, orderNo: order.order_no, plannedShipDate };
+}
+
+async function syncVouchers(orderId: string, orderNo: string) {
+  try {
+    await ensureSaleVouchers(orderId);
+  } catch (e) {
+    await notifyAdmins("ERP_FAILED", "이카운트 전표 준비 실패", `${orderNo} — ${e instanceof Error ? e.message : String(e)}`, `/admin/orders/${orderId}`);
+  }
 }
 
 /** 가맹점 단가 등급의 품목별 단가 */
@@ -273,6 +293,8 @@ export interface OrderItemChange {
 /** 주문 품목 수정 후 합계·배송비·재고예약을 다시 계산한다 (권한 검사는 호출부에서). */
 export async function applyOrderItemChanges(orderId: string, changes: OrderItemChange[]): Promise<{
   ok: boolean; error?: string; before: Record<string, unknown>; after: Record<string, unknown>; storeId?: string; orderNo?: string; status?: string;
+  /** 이미 이카운트에 들어간 전표가 있어 사람이 이카운트 쪽도 고쳐야 함 */
+  needsEcountFix?: boolean;
 }> {
   const admin = createAdminClient();
   const { data: order } = await admin.from("orders")
@@ -318,12 +340,18 @@ export async function applyOrderItemChanges(orderId: string, changes: OrderItemC
       })));
     }
   }
-  return { ok: true, before, after, storeId: order.store_id, orderNo: order.order_no, status: order.status };
+  const needsEcountFix = await hasSentVoucher(orderId);
+  if (needsEcountFix && changes.some((c) => c.qty !== undefined || c.unitPrice !== undefined)) {
+    await notifyAdmins("ERP_FAILED", "이카운트 전표도 고쳐 주세요", `${order.order_no} — 전표가 들어간 뒤 주문이 수정됐습니다.`, `/admin/orders/${orderId}`);
+  }
+  await syncVouchers(orderId, order.order_no);
+  return { ok: true, before, after, storeId: order.store_id, orderNo: order.order_no, status: order.status, needsEcountFix };
 }
 
 /** 이 주문을 지금 가맹점이 직접 고칠 수 있는지 */
-export async function canStoreEditOrder(order: { status: string }, store: { order_cutoff?: string | null }): Promise<{ ok: boolean; reason?: string }> {
+export async function canStoreEditOrder(order: { id: string; status: string }, store: { order_cutoff?: string | null }): Promise<{ ok: boolean; reason?: string }> {
   if (order.status !== "PENDING") return { ok: false, reason: "본사가 확인한 주문은 직접 수정할 수 없습니다. 취소 요청이나 본사 문의를 이용해 주세요." };
+  if (await hasSentVoucher(order.id)) return { ok: false, reason: "이미 전표로 등록된 주문이라 직접 수정할 수 없습니다. 취소 요청이나 본사 문의를 이용해 주세요." };
   const rule = await loadDeliveryRule();
   const holidays = await loadHolidays();
   const now = nowKst();
@@ -393,9 +421,12 @@ export async function changeOrderStatus(args: {
     await admin.from("inventory_reservations").update({ released: true }).eq("order_id", args.orderId);
   }
 
-  // 확정 시 ERP 큐 등록
-  if (args.toStatus === "CONFIRMED") {
-    await queueOrderPush(args.orderId);
+  // 이카운트 판매전표: 확정·복귀 시 등록(발주 때 이미 만들었으면 그대로), 취소·반려 시 아직 안 보낸 전표는 멈춤
+  if (["CONFIRMED", "PENDING", "CANCELLED", "REJECTED"].includes(args.toStatus)) {
+    await syncVouchers(args.orderId, order.order_no);
+  }
+  if (["CANCELLED", "REJECTED"].includes(args.toStatus) && await hasSentVoucher(args.orderId)) {
+    await notifyAdmins("ERP_FAILED", "이카운트 전표를 지워 주세요", `${order.order_no} — 전표가 들어간 뒤 취소·반려됐습니다. 이카운트 판매현황에서 직접 삭제해 주세요.`, `/admin/orders/${args.orderId}`);
   }
 
   // 가맹점 알림

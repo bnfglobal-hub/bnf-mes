@@ -1,5 +1,6 @@
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { ROLE_LABEL } from "@/lib/constants";
+import { AdminTicker } from "@/components/admin/admin-ticker";
 import { AdminSidebar, type NavItem } from "@/components/admin/sidebar";
 
 const ALL_NAV: (NavItem & { roles?: string[] })[] = [
@@ -14,7 +15,7 @@ const ALL_NAV: (NavItem & { roles?: string[] })[] = [
   { href: "/admin/products", label: "상품관리", icon: "products", roles: ["super_admin", "hq_admin"] },
   { href: "/admin/price-grades", label: "단가 등급", icon: "grades", roles: ["super_admin", "hq_admin"] },
   { href: "/admin/suppliers", label: "협력사", icon: "suppliers", roles: ["super_admin", "hq_admin"] },
-  { href: "/admin/brands", label: "브랜드·로고", icon: "brands", roles: ["super_admin", "hq_admin"] },
+  { href: "/admin/brands", label: "브랜드·본사", icon: "brands", roles: ["super_admin", "hq_admin"] },
   { href: "/admin/trade-import", label: "거래품목 가져오기", icon: "customers", roles: ["super_admin", "hq_admin"] },
   { href: "/admin/inventory", label: "재고현황", icon: "inventory" },
   { href: "/admin/settlement", label: "정산·미수금", icon: "settlement", roles: ["super_admin", "hq_admin"] },
@@ -34,6 +35,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <div className="min-h-dvh bg-background">
       <AdminSidebar items={items} userName={profile.full_name} roleLabel={ROLE_LABEL[profile.role]} />
       <main className="px-4 py-5 lg:ml-60 lg:px-10 lg:py-8 print:m-0 print:p-0">{children}</main>
+      <AdminTicker />
     </div>
   );
 }

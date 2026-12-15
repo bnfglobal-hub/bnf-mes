@@ -7,6 +7,8 @@ export interface RouteOrder {
   address: string;
   phone: string;
   memo: string | null;
+  /** 출입문 비밀번호 (물류 화면 전용) */
+  door?: string | null;
   total: number;
   itemCount: number;
   boxCount: number;

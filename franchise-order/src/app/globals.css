@@ -241,3 +241,8 @@ input[type="number"] {
   body { background: #fff !important; color: #000 !important; }
   *, *::before, *::after { animation: none !important; transition: none !important; box-shadow: none !important; }
 }
+
+/* 거래명세서: 장마다 새 페이지 (마지막 장 뒤에 빈 페이지가 나오지 않게 앞에서 끊는다) */
+@media print {
+  .statement-sheet + .statement-sheet { break-before: page; }
+}

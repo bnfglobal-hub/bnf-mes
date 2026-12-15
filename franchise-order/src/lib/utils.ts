@@ -15,16 +15,18 @@ export function formatNumber(n: number | null | undefined): string {
   return n.toLocaleString("ko-KR");
 }
 
-export function formatDate(d: string | Date | null | undefined): string {
-  if (!d) return "-";
+/** 날짜·시각은 항상 한국시간으로 표시한다 (서버가 해외에 있어도 같게) */
+function kst(d: string | Date): string {
   const date = typeof d === "string" ? new Date(d) : d;
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  return new Date(date.getTime() + 9 * 3600_000).toISOString();
+}
+
+export function formatDate(d: string | Date | null | undefined): string {
+  return d ? kst(d).slice(0, 10) : "-";
 }
 
 export function formatDateTime(d: string | Date | null | undefined): string {
-  if (!d) return "-";
-  const date = typeof d === "string" ? new Date(d) : d;
-  return `${formatDate(date)} ${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  return d ? `${kst(d).slice(0, 10)} ${kst(d).slice(11, 16)}` : "-";
 }
 
 /** 초성 검색: "ㄴㅁ" 이 "냉면육수" 에 매칭 */

@@ -20,7 +20,7 @@ export function UserCreateForm({ stores, brands, suppliers = [], isSuperAdmin }:
     <div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
         <div><Label>아이디 (사업자등록번호)</Label><Input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} placeholder="예: 123-45-67890" autoComplete="off" /></div>
-        <div><Label>초기 비밀번호</Label><Input type="text" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="미입력 시 1234" autoComplete="new-password" /></div>
+        <div><Label>초기 비밀번호</Label><Input type="text" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="비우면 1234 (직접 정하면 8자 이상)" autoComplete="new-password" /></div>
         <div><Label>이름</Label><Input value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} /></div>
         <div><Label>역할</Label>
           <Select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
@@ -51,7 +51,7 @@ export function UserCreateForm({ stores, brands, suppliers = [], isSuperAdmin }:
         )}
         <div><Label>연락처</Label><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
       </div>
-      {msg && <p className="mt-2 text-sm text-muted">{msg}</p>}
+      {msg && <p role="status" className="mt-2 text-sm text-muted">{msg}</p>}
       <p className="mt-2 text-xs text-muted">생성된 계정은 최초 로그인 시 비밀번호 변경이 강제됩니다. 프랜차이즈 본사 계정은 선택한 브랜드 가맹점의 거래내역만 열람할 수 있습니다(수정 불가).</p>
       <Button className="mt-3" disabled={pending || !form.username || !form.fullName}
         onClick={() => startTransition(async () => {
@@ -59,7 +59,7 @@ export function UserCreateForm({ stores, brands, suppliers = [], isSuperAdmin }:
             username: form.username.trim(), password: form.password || undefined, fullName: form.fullName.trim(),
             role: form.role as "hq_admin", storeId: isFranchise ? form.storeId || undefined : undefined, brandId: isBrand ? form.brandId || undefined : undefined, supplierId: isSupplier ? form.supplierId || undefined : undefined, phone: form.phone || undefined,
           });
-          setMsg(r.ok ? `계정이 생성되었습니다. (초기 비밀번호: ${form.password || "1234"})` : r.error ?? "실패");
+          setMsg("linked" in r && r.linked ? "이미 있는 사업자번호라 기존 계정에 이 매장을 연결했습니다. 로그인하면 매장을 고를 수 있습니다." : r.ok ? `계정이 생성되었습니다. (초기 비밀번호: ${form.password || "1234"})` : r.error ?? "실패");
           if (r.ok) { setForm({ username: "", password: "", fullName: "", role: form.role, storeId: form.storeId, brandId: form.brandId, supplierId: form.supplierId, phone: "" }); router.refresh(); }
         })}>
         {pending ? "생성 중..." : "계정 생성"}

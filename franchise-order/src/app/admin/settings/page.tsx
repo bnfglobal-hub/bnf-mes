@@ -1,5 +1,8 @@
 import { requireRole, ADMIN_ROLES } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { saveHeadquartersAction } from "@/app/admin/actions";
+import { Button } from "@/components/ui/button";
+import { Field, Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DeliveryRuleForm, HolidayManager, StockDisplayForm } from "@/components/admin/settings-forms";
 
@@ -9,16 +12,30 @@ export default async function SettingsPage() {
   await requireRole(ADMIN_ROLES);
   const admin = createAdminClient();
 
-  const [{ data: rule }, { data: holidays }, { data: stockSetting }] = await Promise.all([
+  const [{ data: rule }, { data: holidays }, { data: stockSetting }, { data: hq }] = await Promise.all([
     admin.from("delivery_rules").select("*").order("created_at").limit(1).single(),
     // eslint-disable-next-line react-hooks/purity -- 요청 시점 기준 30일 전 날짜
     admin.from("holidays").select("*").gte("holiday_date", new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10)).order("holiday_date"),
     admin.from("system_settings").select("value").eq("key", "public.stock_display").maybeSingle(),
+    admin.from("headquarters").select("name, biz_no, phone, address").order("created_at").limit(1).maybeSingle(),
   ]);
 
   return (
     <div className="max-w-3xl">
       <h1 className="text-xl font-bold">시스템 설정</h1>
+
+      <Card className="mt-4">
+        <CardHeader><CardTitle>우리 회사 정보 (거래명세서 공급자란)</CardTitle></CardHeader>
+        <CardContent>
+          <form action={saveHeadquartersAction} className="grid gap-3 sm:grid-cols-2">
+            <Field label="상호 *"><Input name="name" required maxLength={100} defaultValue={hq?.name ?? ""} /></Field>
+            <Field label="사업자등록번호"><Input name="biz_no" maxLength={20} defaultValue={hq?.biz_no ?? ""} /></Field>
+            <Field label="전화번호"><Input name="phone" maxLength={30} defaultValue={hq?.phone ?? ""} /></Field>
+            <Field label="주소"><Input name="address" maxLength={200} defaultValue={hq?.address ?? ""} /></Field>
+            <Button type="submit" className="justify-self-start">저장</Button>
+          </form>
+        </CardContent>
+      </Card>
 
       <Card className="mt-4">
         <CardHeader><CardTitle>주문 마감·출고 규칙</CardTitle></CardHeader>

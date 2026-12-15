@@ -28,7 +28,7 @@ export default async function SupplierHome({ searchParams }: { searchParams: Pro
           <span className="text-muted">~</span>
           <input type="date" name="to" defaultValue={to} className="h-10 rounded-lg border border-border bg-surface px-2 text-sm" />
           <button className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white">조회</button>
-          <Link href={`/supplier/export?from=${from}&to=${to}`} className="flex h-10 items-center rounded-lg border border-border bg-surface px-3 text-sm font-semibold">엑셀(CSV)</Link>
+          <Link prefetch={false} href={`/supplier/export?from=${from}&to=${to}`} className="flex h-10 items-center rounded-lg border border-border bg-surface px-3 text-sm font-semibold">엑셀(CSV)</Link>
         </form>
       </div>
 

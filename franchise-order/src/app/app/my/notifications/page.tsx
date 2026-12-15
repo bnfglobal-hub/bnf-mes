@@ -19,7 +19,7 @@ export default async function NotificationsPage() {
     .limit(50);
 
   return (
-    <main className="px-4 pt-4">
+    <main className="px-4 pt-2 lg:mx-auto lg:max-w-3xl lg:pt-4">
       <div className="flex items-center gap-2">
         <Link href="/app/my" className="rounded-full p-1.5" aria-label="뒤로"><ChevronLeft size={22} /></Link>
         <h1 className="text-lg font-bold">알림</h1>

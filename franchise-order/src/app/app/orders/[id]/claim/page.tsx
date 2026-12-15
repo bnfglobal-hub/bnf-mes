@@ -18,7 +18,7 @@ export default async function ClaimPage({ params }: { params: Promise<{ id: stri
   if (!order) notFound();
 
   return (
-    <main className="px-4 pt-4 pb-8">
+    <main className="px-4 pt-2 lg:mx-auto lg:max-w-3xl lg:pt-4 pb-8">
       <h1 className="text-lg font-bold">클레임 등록</h1>
       <p className="mt-1 text-sm text-muted">{order.order_no}</p>
       <ClaimForm

@@ -5,8 +5,10 @@ import { ChevronLeft } from "lucide-react";
 import { requireRole, ADMIN_ROLES } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { auditLog } from "@/lib/audit";
-import { formatNumber } from "@/lib/utils";
-import { STORAGE_LABEL, STORAGE_COLOR, ROLE_LABEL, DOW_LABEL } from "@/lib/constants";
+import { saveStoreDoorPassword } from "@/lib/domain/address-data";
+import { StoreProductsTab } from "@/components/admin/store-products-tab";
+import { StoreAddressesTab } from "@/components/admin/store-addresses-tab";
+import { ROLE_LABEL, DOW_LABEL } from "@/lib/constants";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
@@ -51,69 +53,41 @@ async function updateStore(formData: FormData) {
     payment_mode: formData.get("payment_mode") === "PREPAID" ? "PREPAID" : "POSTPAID",
     credit_limit: formData.get("credit_limit") ? Math.max(0, Number(formData.get("credit_limit")) || 0) : null,
     price_grade_id: String(formData.get("price_grade_id") ?? "") || null,
+    brand_id: String(formData.get("brand_id") ?? "") || null,
+    statement_type: formData.get("statement_type") === "QTY_ONLY" ? "QTY_ONLY" : "PRICED",
+    allow_general_products: formData.get("allow_general_products") === "on",
     updated_by: profile.id,
   };
-  await admin.from("stores").update(patch).eq("id", id);
+  const { error } = await admin.from("stores").update(patch).eq("id", id);
+  if (error) throw new Error(error.message);
+  await saveStoreDoorPassword(id, String(formData.get("door_password") ?? ""));
   await auditLog({
     actorId: profile.id, actorName: profile.full_name, action: "STORE_UPDATE", entity: "stores", entityId: id,
-    before: { min_order_amount: before.min_order_amount, order_blocked: before.order_blocked, is_active: before.is_active, payment_mode: before.payment_mode, credit_limit: before.credit_limit, price_grade_id: before.price_grade_id },
-    after: { min_order_amount: patch.min_order_amount, order_blocked: patch.order_blocked, is_active: patch.is_active, payment_mode: patch.payment_mode, credit_limit: patch.credit_limit, price_grade_id: patch.price_grade_id },
+    before: { min_order_amount: before.min_order_amount, order_blocked: before.order_blocked, is_active: before.is_active, payment_mode: before.payment_mode, credit_limit: before.credit_limit, price_grade_id: before.price_grade_id, brand_id: before.brand_id, statement_type: before.statement_type, allow_general_products: before.allow_general_products },
+    after: { min_order_amount: patch.min_order_amount, order_blocked: patch.order_blocked, is_active: patch.is_active, payment_mode: patch.payment_mode, credit_limit: patch.credit_limit, price_grade_id: patch.price_grade_id, brand_id: patch.brand_id, statement_type: patch.statement_type, allow_general_products: patch.allow_general_products },
   });
   revalidatePath(`/admin/stores/${id}`);
 }
 
-async function toggleStoreProduct(formData: FormData) {
-  "use server";
-  const profile = await requireRole(ADMIN_ROLES);
-  const admin = createAdminClient();
-  const storeId = String(formData.get("store_id"));
-  const productId = String(formData.get("product_id"));
-  const mapped = formData.get("mapped") === "1";
-  if (mapped) {
-    await admin.from("store_products").delete().eq("store_id", storeId).eq("product_id", productId);
-  } else {
-    await admin.from("store_products").insert({ store_id: storeId, product_id: productId, created_by: profile.id });
-  }
-  await auditLog({ actorId: profile.id, actorName: profile.full_name, action: mapped ? "STORE_PRODUCT_REMOVE" : "STORE_PRODUCT_ADD", entity: "store_products", entityId: `${storeId}:${productId}` });
-  revalidatePath(`/admin/stores/${storeId}`);
-}
-
-async function updateStoreProduct(formData: FormData) {
-  "use server";
-  const profile = await requireRole(ADMIN_ROLES);
-  const admin = createAdminClient();
-  const id = String(formData.get("sp_id"));
-  const storeId = String(formData.get("store_id"));
-  const { data: before } = await admin.from("store_products").select("custom_price, is_soldout, is_visible").eq("id", id).single();
-  const patch = {
-    custom_price: formData.get("custom_price") ? Number(formData.get("custom_price")) : null,
-    min_order_qty: formData.get("min_order_qty") ? Number(formData.get("min_order_qty")) : null,
-    max_order_qty: formData.get("max_order_qty") ? Number(formData.get("max_order_qty")) : null,
-    is_visible: formData.get("is_visible") === "on",
-    is_soldout: formData.get("is_soldout") === "on",
-    updated_by: profile.id,
-  };
-  await admin.from("store_products").update(patch).eq("id", id);
-  await auditLog({ actorId: profile.id, actorName: profile.full_name, action: "STORE_PRODUCT_UPDATE", entity: "store_products", entityId: id, before: before ?? undefined, after: patch });
-  revalidatePath(`/admin/stores/${storeId}`);
-}
-
-export default async function StoreDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function StoreDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; pq?: string }> }) {
   const { id } = await params;
-  const { tab = "info" } = await searchParams;
+  const { tab = "info", pq = "" } = await searchParams;
   await requireRole(ADMIN_ROLES);
   const admin = createAdminClient();
 
-  const [{ data: store }, { data: warehouses }, { data: grades }] = await Promise.all([
+  const [{ data: store }, { data: warehouses }, { data: grades }, { data: brands }, { data: priv }] = await Promise.all([
     admin.from("stores").select("*, brands(name)").eq("id", id).single(),
     admin.from("warehouses").select("id, name").eq("is_active", true),
     admin.from("price_grades").select("id, name").order("sort_order").order("name"),
+    admin.from("brands").select("id, name, ecount_hq_customer_code").order("name"),
+    admin.from("store_private").select("door_password").eq("store_id", id).maybeSingle(),
   ]);
   if (!store) notFound();
 
   const TABS = [
     { key: "info", label: "기본 정보" },
     { key: "products", label: "취급상품·단가" },
+    { key: "addresses", label: "배송지" },
     { key: "users", label: "사용자" },
   ];
 
@@ -148,8 +122,17 @@ export default async function StoreDetailPage({ params, searchParams }: { params
             <div><Label>전화번호</Label><Input name="phone" defaultValue={store.phone ?? ""} /></div>
             <div><Label>이메일</Label><Input name="email" type="email" defaultValue={store.email ?? ""} /></div>
             <div><Label>우편번호</Label><Input name="postal_code" defaultValue={store.postal_code ?? ""} /></div>
+            <div><Label>프랜차이즈 브랜드</Label>
+              <Select name="brand_id" defaultValue={store.brand_id ?? ""}>
+                <option value="">브랜드 없음</option>
+                {(brands ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </Select>
+            </div>
             <div className="col-span-2"><Label>기본 배송지</Label><Input name="address1" defaultValue={store.address1 ?? ""} /></div>
-            <div><Label>상세 배송지</Label><Input name="address2" defaultValue={store.address2 ?? ""} /></div>
+            <div className="col-span-2 grid gap-3">
+              <div><Label>상세 배송지 (정확한 적재 장소 기입)</Label><Input name="address2" defaultValue={store.address2 ?? ""} /></div>
+              <div><Label>출입문 비밀번호</Label><Input name="door_password" maxLength={50} autoComplete="off" defaultValue={priv?.door_password ?? ""} placeholder="배송 기사·물류 담당자만 봅니다" /></div>
+            </div>
             <div className="col-span-2"><Label>배송 요청사항</Label><Input name="delivery_note" defaultValue={store.delivery_note ?? ""} /></div>
             <div><Label>배송 권역</Label><Input name="delivery_zone" defaultValue={store.delivery_zone ?? ""} placeholder="예: 강남" /></div>
             <div><Label>기본 출고창고</Label>
@@ -183,6 +166,21 @@ export default async function StoreDetailPage({ params, searchParams }: { params
             <div className="col-span-2 md:col-span-4"><Label>관리자 메모</Label><Input name="admin_memo" defaultValue={store.admin_memo ?? ""} /></div>
           </div>
 
+          <fieldset className="mt-5 rounded-xl border border-border p-4">
+            <legend className="px-1.5 text-sm font-bold">거래명세서 · 품목 노출</legend>
+            <div className="space-y-2 text-sm">
+              <label className="flex items-start gap-2"><input type="radio" name="statement_type" value="PRICED" defaultChecked={store.statement_type !== "QTY_ONLY"} className="mt-0.5 h-4 w-4 accent-brand-600" />
+                <span><b>단가 있음</b> <span className="text-muted">— 가맹점에 단가 있는 명세서를 보냅니다.</span></span></label>
+              <label className="flex items-start gap-2"><input type="radio" name="statement_type" value="QTY_ONLY" defaultChecked={store.statement_type === "QTY_ONLY"} className="mt-0.5 h-4 w-4 accent-brand-600" />
+                <span><b>단가 없음(수량만)</b> <span className="text-muted">— 이중전표: 프랜차이즈 본사 앞 단가 전표 + 가맹점 앞 수량 전표. 가맹점 앱에서도 금액을 숨깁니다.</span></span></label>
+              {store.statement_type === "QTY_ONLY" && !(brands ?? []).find((b) => b.id === store.brand_id)?.ecount_hq_customer_code && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">브랜드의 본사 거래처코드가 없어 본사 전표를 만들 수 없습니다. <Link href="/admin/brands" className="underline">브랜드에서 입력하기</Link></p>
+              )}
+              <label className="flex items-start gap-2 border-t border-border pt-3"><input type="checkbox" name="allow_general_products" defaultChecked={store.allow_general_products} className="mt-0.5 h-4 w-4 accent-brand-600" />
+                <span><b>범용 상품 노출 허용</b> <span className="text-muted">— 끄면 이 매장은 기존 거래품목만 봅니다.</span></span></label>
+            </div>
+          </fieldset>
+
           <div className="mt-4">
             <Label>배송요일</Label>
             <div className="flex gap-3">
@@ -203,98 +201,19 @@ export default async function StoreDetailPage({ params, searchParams }: { params
         </form>
       )}
 
-      {tab === "products" && <StoreProductsTab storeId={id} />}
+      {tab === "products" && <StoreProductsTab storeId={id} brandId={store.brand_id} allowGeneral={store.allow_general_products} query={pq} />}
+      {tab === "addresses" && <StoreAddressesTab storeId={id} />}
       {tab === "users" && <StoreUsersTab storeId={id} />}
     </div>
   );
 }
 
-async function StoreProductsTab({ storeId }: { storeId: string }) {
-  const admin = createAdminClient();
-  const [{ data: products }, { data: sps }] = await Promise.all([
-    admin.from("products").select("id, name, spec, storage_type, base_price, ecount_item_code").eq("is_active", true).order("name"),
-    admin.from("store_products").select("*").eq("store_id", storeId),
-  ]);
-  const spMap = new Map((sps ?? []).map((sp) => [sp.product_id, sp]));
-
-  return (
-    <Card className="mt-4">
-      <CardHeader>
-        <CardTitle>취급상품 및 가맹점 단가</CardTitle>
-        <p className="mt-1 text-xs text-muted">체크된 상품만 가맹점 앱에 표시됩니다. 전용 공급가가 비어 있으면 기본 공급가가 적용됩니다.</p>
-      </CardHeader>
-      <CardContent className="overflow-x-auto">
-        <table className="w-full min-w-[880px] text-sm">
-          <thead><tr className="border-b border-border text-left text-xs text-muted">
-            <th className="py-2 pr-2">취급</th><th className="py-2 pr-2">품명</th><th className="py-2 pr-2 text-right">기본가</th>
-            <th className="py-2 pr-2 text-right">전용 공급가</th><th className="py-2 pr-2">최소/최대</th>
-            <th className="py-2 pr-2">노출</th><th className="py-2 pr-2">품절</th><th className="py-2"></th>
-          </tr></thead>
-          <tbody>
-            {(products ?? []).map((p) => {
-              const sp = spMap.get(p.id);
-              return (
-                <tr key={p.id} className="border-b border-gray-50">
-                  <td className="py-1.5 pr-2">
-                    <form action={toggleStoreProduct}>
-                      <input type="hidden" name="store_id" value={storeId} />
-                      <input type="hidden" name="product_id" value={p.id} />
-                      <input type="hidden" name="mapped" value={sp ? "1" : "0"} />
-                      <button type="submit" className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${sp ? "bg-primary text-white" : "bg-gray-100 text-gray-500"}`}>
-                        {sp ? "취급중" : "미취급"}
-                      </button>
-                    </form>
-                  </td>
-                  <td className="py-1.5 pr-2">
-                    <Badge className={STORAGE_COLOR[p.storage_type]}>{STORAGE_LABEL[p.storage_type]}</Badge>
-                    <span className="ml-1.5 font-medium">{p.name}</span>
-                    <span className="ml-1 text-xs text-muted">{p.spec}</span>
-                  </td>
-                  <td className="py-1.5 pr-2 text-right text-gray-500">{formatNumber(Number(p.base_price))}</td>
-                  {sp ? (
-                    <SPForm sp={sp} storeId={storeId} />
-                  ) : (
-                    <td colSpan={5} className="py-1.5 text-xs text-gray-300">—</td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </CardContent>
-    </Card>
-  );
-}
-
-function SPForm({ sp, storeId }: { sp: Record<string, unknown>; storeId: string }) {
-  const formId = `sp-${sp.id}`;
-  return (
-    <>
-      <td className="py-1.5 pr-2 text-right">
-        <input form={formId} name="custom_price" type="number" min={0} defaultValue={sp.custom_price != null ? Number(sp.custom_price) : undefined}
-          placeholder="기본가" className="h-8 w-24 rounded-lg border border-border px-2 text-right text-sm" />
-      </td>
-      <td className="py-1.5 pr-2">
-        <input form={formId} name="min_order_qty" type="number" min={1} defaultValue={sp.min_order_qty != null ? Number(sp.min_order_qty) : undefined} placeholder="최소" className="h-8 w-14 rounded-lg border border-border px-1.5 text-sm" />
-        <span className="mx-0.5 text-gray-300">/</span>
-        <input form={formId} name="max_order_qty" type="number" min={1} defaultValue={sp.max_order_qty != null ? Number(sp.max_order_qty) : undefined} placeholder="최대" className="h-8 w-14 rounded-lg border border-border px-1.5 text-sm" />
-      </td>
-      <td className="py-1.5 pr-2"><input form={formId} type="checkbox" name="is_visible" defaultChecked={Boolean(sp.is_visible)} className="h-4 w-4 accent-brand-600" /></td>
-      <td className="py-1.5 pr-2"><input form={formId} type="checkbox" name="is_soldout" defaultChecked={Boolean(sp.is_soldout)} className="h-4 w-4 accent-brand-600" /></td>
-      <td className="py-1.5">
-        <form id={formId} action={updateStoreProduct}>
-          <input type="hidden" name="sp_id" value={String(sp.id)} />
-          <input type="hidden" name="store_id" value={storeId} />
-          <button type="submit" className="rounded-lg bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-600 hover:bg-brand-100 hover:text-primary">저장</button>
-        </form>
-      </td>
-    </>
-  );
-}
-
 async function StoreUsersTab({ storeId }: { storeId: string }) {
   const admin = createAdminClient();
-  const { data: users } = await admin.from("profiles").select("*").eq("store_id", storeId).order("created_at");
+  const { data: links } = await admin.from("store_users").select("profile_id").eq("store_id", storeId);
+  const linked = (links ?? []).map((l) => l.profile_id as string);
+  const base = admin.from("profiles").select("*");
+  const { data: users } = await (linked.length ? base.or(`store_id.eq.${storeId},id.in.(${linked.join(",")})`) : base.eq("store_id", storeId)).order("created_at");
   return (
     <Card className="mt-4">
       <CardHeader>

@@ -1,6 +1,7 @@
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { formatNumber } from "@/lib/utils";
+import { loadDoorPasswords } from "@/lib/domain/address-data";
+import { formatDate, formatNumber } from "@/lib/utils";
 import { STORAGE_LABEL, STORAGE_COLOR, ORDER_STATUS_LABEL, ORDER_STATUS_COLOR } from "@/lib/constants";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,19 +13,21 @@ export const dynamic = "force-dynamic";
 export default async function PickingPage({ searchParams }: { searchParams: Promise<{ date?: string; wh?: string }> }) {
   await requireRole(STAFF_ROLES);
   const sp = await searchParams;
-  const date = sp.date ?? new Date().toISOString().slice(0, 10);
+  const date = sp.date ?? formatDate(new Date());
   const admin = createAdminClient();
 
   const wh = sp.wh ?? "";
   const [{ data: rawOrders }, { data: warehouses }] = await Promise.all([
     admin
       .from("orders")
-      .select("id, order_no, status, planned_ship_date, warehouse_id, stores(name, delivery_zone), warehouses(name), order_items(id, qty, shipped_qty, product_snapshot, product_id, supplier_id, products(warehouse_id))")
+      .select("id, order_no, store_id, address_id, status, planned_ship_date, warehouse_id, stores(name, delivery_zone), warehouses(name), order_items(id, qty, shipped_qty, product_snapshot, product_id, supplier_id, products(warehouse_id))")
       .eq("planned_ship_date", date)
       .in("status", ["CONFIRMED", "PICKING", "PICKED"])
       .order("order_no"),
     admin.from("warehouses").select("id, name").eq("is_active", true).order("name"),
   ]);
+
+  const doors = await loadDoorPasswords(rawOrders ?? []);
 
   // 협력사 직송 품목은 우리 피킹에서 제외, 물류센터(3PL) 선택 시 그 센터 담당 품목만
   type RawItem = { id: string; qty: number; shipped_qty: number; product_id: string; supplier_id: string | null; products: { warehouse_id: string | null } | null; product_snapshot: { name: string; spec?: string; storage_type?: string; order_unit?: string; ecount_item_code?: string; is_set?: boolean } };
@@ -139,7 +142,7 @@ export default async function PickingPage({ searchParams }: { searchParams: Prom
                 <CardHeader className="flex flex-row items-center justify-between">
                   <div>
                     <CardTitle>{(o.stores as { name?: string } | null)?.name} <span className="ml-1 text-xs font-normal text-muted">{o.order_no}</span></CardTitle>
-                    <p className="mt-0.5 text-xs text-muted">{(o.warehouses as { name?: string } | null)?.name ?? "창고 미지정"}{(o.stores as { delivery_zone?: string } | null)?.delivery_zone ? ` · ${(o.stores as { delivery_zone?: string }).delivery_zone}권역` : ""}</p>
+                    <p className="mt-0.5 text-xs text-muted">{(o.warehouses as { name?: string } | null)?.name ?? "창고 미지정"}{(o.stores as { delivery_zone?: string } | null)?.delivery_zone ? ` · ${(o.stores as { delivery_zone?: string }).delivery_zone}권역` : ""}{doors.get(o.id) && <b className="ml-1 text-foreground">· 출입문 {doors.get(o.id)}</b>}</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge className={ORDER_STATUS_COLOR[o.status]}>{ORDER_STATUS_LABEL[o.status]}</Badge>

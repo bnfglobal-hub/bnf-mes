@@ -1,4 +1,5 @@
 import "server-only";
+import { createAdminClient } from "@/lib/supabase/admin";
 import type { EcountClient, EcountItem, EcountOrderPayload, EcountPushResult, EcountStockRow } from "./types";
 
 /**
@@ -57,8 +58,14 @@ interface CachedSession {
 }
 // 프로세스 단위 캐시 (인스턴스가 매 요청 새로 생성돼도 세션은 공유된다)
 const sessionCache = new Map<string, CachedSession>();
-const lastLoginAt = new Map<string, number>();
-let lastSaveAt = 0;
+
+/** 이카운트에 저장 요청을 보내기 전에 멈춘 오류 — 전표가 생기지 않았으므로 다시 보내도 안전 */
+class NotSentError extends Error {
+  constructor(message: string, readonly retryAfterSec = 60) { super(message); }
+}
+class HttpError extends Error {
+  constructor(readonly status: number) { super(`HTTP ${status}`); }
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -88,7 +95,7 @@ export class RealEcountClient implements EcountClient {
         body: JSON.stringify(body),
         signal: controller.signal,
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new HttpError(res.status);
       return (await res.json()) as T;
     } finally {
       clearTimeout(timer);
@@ -104,23 +111,22 @@ export class RealEcountClient implements EcountClient {
     return `${baseUrl}|${companyCode}|${userId}`;
   }
 
-  /** 저장(전표 발행) 호출 간 최소 10초 간격 강제 */
+  /** 저장(전표 발행) 10초 1건 — 서버가 여러 대여도 DB에서 차례를 잡는다 */
   private async throttleSave(): Promise<void> {
-    const wait = SAVE_INTERVAL_MS - (Date.now() - lastSaveAt);
+    const { data, error } = await createAdminClient().rpc("ecount_claim_save", { p_key: this.cacheKey, p_interval_ms: SAVE_INTERVAL_MS });
+    if (error) throw new NotSentError(`전표 전송 차례를 잡지 못했습니다: ${error.message}`);
+    const wait = Number(data ?? 0);
+    if (wait > 45_000) throw new NotSentError("앞선 전표가 많아 잠시 뒤 다시 보냅니다.", Math.ceil(wait / 1000));
     if (wait > 0) await sleep(wait);
-    lastSaveAt = Date.now();
   }
 
   private async login(): Promise<void> {
     const key = this.cacheKey;
     const cooldown = this.isTestServer ? LOGIN_COOLDOWN_TEST_MS : LOGIN_COOLDOWN_LIVE_MS;
-    const since = Date.now() - (lastLoginAt.get(key) ?? 0);
-    if (since < cooldown) {
-      // 실서버는 로그인 10분 1회 제한 — 초과 호출은 차단으로 이어지므로 시도조차 하지 않는다
-      const left = Math.ceil((cooldown - since) / 1000);
-      throw new Error(`이카운트 로그인 제한(${cooldown / 60000}분에 1회) — ${left}초 후 다시 시도하세요.`);
-    }
-    lastLoginAt.set(key, Date.now());
+    // 실서버는 로그인 10분 1회 제한 — 초과 호출은 차단으로 이어지므로 DB에서 차례를 잡지 못하면 시도하지 않는다
+    const { data: left, error } = await createAdminClient().rpc("ecount_claim_login", { p_key: key, p_cooldown_sec: cooldown / 1000 });
+    if (error) throw new NotSentError(`이카운트 로그인 차례 확인 실패: ${error.message}`);
+    if (Number(left) > 0) throw new NotSentError(`이카운트 로그인 제한(10분에 1회) — ${left}초 후 다시 시도하세요.`, Number(left));
 
     const { companyCode, userId, apiKey, baseUrl } = this.cfg;
     const zoneRes = await this.post(`${baseUrl}/OAPI/V2/Zone`, { COM_CODE: companyCode });
@@ -141,6 +147,9 @@ export class RealEcountClient implements EcountClient {
       throw new Error(`이카운트 로그인 실패: ${loginRes?.Data?.Code ?? ""} ${msg}`);
     }
     sessionCache.set(key, { sessionId: this.sessionId, zoneBase: this.zoneBase!, issuedAt: Date.now() });
+    await createAdminClient().from("ecount_runtime").update({
+      session_id: this.sessionId, zone_base: this.zoneBase, session_issued_at: new Date().toISOString(),
+    }).eq("key", key);
   }
 
   /** 캐시된 세션을 우선 재사용한다 (실서버 로그인 10분 1회 제한 대응) */
@@ -151,8 +160,27 @@ export class RealEcountClient implements EcountClient {
       this.zoneBase = cached.zoneBase;
       return this.sessionId;
     }
+    // 다른 서버 인스턴스가 받아 둔 세션 재사용
+    const { data: shared } = await createAdminClient().from("ecount_runtime")
+      .select("session_id, zone_base, session_issued_at").eq("key", this.cacheKey).maybeSingle();
+    const issuedAt = shared?.session_issued_at ? new Date(shared.session_issued_at).getTime() : 0;
+    if (shared?.session_id && shared.zone_base && Date.now() - issuedAt < SESSION_TTL_MS) {
+      this.sessionId = shared.session_id as string;
+      this.zoneBase = shared.zone_base as string;
+      sessionCache.set(this.cacheKey, { sessionId: this.sessionId, zoneBase: this.zoneBase, issuedAt });
+      return this.sessionId;
+    }
     await this.login();
     return this.sessionId!;
+  }
+
+  private static needsLogin(res: EcountApiEnvelope): boolean {
+    return !!(res?.Errors?.[0]?.Message?.includes("Please login") || res?.Error?.Message?.includes("Please login"));
+  }
+
+  private async dropSession(): Promise<void> {
+    sessionCache.delete(this.cacheKey);
+    await createAdminClient().from("ecount_runtime").update({ session_id: null }).eq("key", this.cacheKey);
   }
 
   /** 세션이 만료(Please login)된 경우 1회만 재로그인 후 재시도 */
@@ -161,8 +189,8 @@ export class RealEcountClient implements EcountClient {
   ): Promise<T> {
     const sess = await this.ensureSession();
     const res = await call(sess);
-    if (res?.Errors?.[0]?.Message?.includes("Please login") || res?.Error?.Message?.includes("Please login")) {
-      sessionCache.delete(this.cacheKey);
+    if (RealEcountClient.needsLogin(res)) {
+      await this.dropSession();
       const fresh = await this.ensureSession();
       return call(fresh);
     }
@@ -220,6 +248,10 @@ export class RealEcountClient implements EcountClient {
       const docNo = d?.SlipNos?.length ? d.SlipNos.join(",") : orderNo;
       return { ok: true, docNo, raw: { successCnt, slipNos: d?.SlipNos } };
     }
+    // 일부만 저장됐거나 성공·실패 건수가 모두 없으면 전표가 생겼는지 알 수 없다 → 사람이 확인
+    if (successCnt > 0 || (failCnt === 0 && !res?.Error && !res?.Errors?.length)) {
+      return { ok: false, indeterminate: true, errorCode: "UNCLEAR", errorMessage: "이카운트 응답이 불명확합니다. 이카운트 판매현황에서 전표가 있는지 확인하세요.", raw: res };
+    }
     const detail = d?.ResultDetails?.find((r) => !r.IsSuccess);
     const errMsg =
       detail?.Errors?.map((e) => `${e.ColCd ?? ""} ${e.Message ?? ""}`.trim()).join("; ") ||
@@ -237,38 +269,48 @@ export class RealEcountClient implements EcountClient {
     };
   }
 
-  /** 주문서 입력 */
-  async pushOrder(payload: EcountOrderPayload): Promise<EcountPushResult> {
+  /**
+   * 전표 저장 공통 처리.
+   * - 보내기 전 오류(로그인 제한·차례 대기) → notSent: 다시 보내도 안전
+   * - 보낸 뒤 오류(타임아웃·네트워크·5xx) → indeterminate: 전표가 이미 생겼을 수 있어 자동 재전송 금지
+   */
+  private async save(path: string, listKey: string, payload: EcountOrderPayload): Promise<EcountPushResult> {
+    let sess: string;
     try {
-      await this.throttleSave(); // 저장 10초 1회 제한
-      const res = await this.withSession((sess) =>
-        this.post(`${this.zoneBase}/OAPI/V2/SaleOrder/SaveSaleOrder?SESSION_ID=${sess}`,
-          { SaleOrderList: this.buildBulkRows(payload) })
-      );
+      sess = await this.ensureSession();
+      await this.throttleSave();
+    } catch (e) {
+      return {
+        ok: false, notSent: true, errorCode: "NOT_SENT", errorMessage: e instanceof Error ? e.message : String(e),
+        retryAfterSec: e instanceof NotSentError ? e.retryAfterSec : 600, // 로그인 실패는 10분 뒤
+      };
+    }
+    try {
+      const res = await this.post(`${this.zoneBase}/OAPI/V2/${path}?SESSION_ID=${sess}`, { [listKey]: this.buildBulkRows(payload) });
+      if (RealEcountClient.needsLogin(res)) {
+        await this.dropSession();
+        return { ok: false, notSent: true, retryAfterSec: 60, errorCode: "SESSION_EXPIRED", errorMessage: "이카운트 세션이 만료돼 다시 로그인한 뒤 보냅니다." };
+      }
       return this.parseSaveResult(res, payload.orderNo);
     } catch (e) {
-      if (e instanceof Error && e.name === "AbortError") {
-        return { ok: false, indeterminate: true, errorCode: "TIMEOUT", errorMessage: "이카운트 응답 타임아웃 — 이카운트에서 주문번호로 등록 여부를 확인하세요." };
+      if (e instanceof HttpError && e.status >= 400 && e.status < 500) {
+        return { ok: false, errorCode: `HTTP_${e.status}`, errorMessage: `이카운트가 요청을 거절했습니다 (HTTP ${e.status})` };
       }
-      return { ok: false, errorCode: "ERROR", errorMessage: e instanceof Error ? e.message : String(e) };
+      return {
+        ok: false, indeterminate: true, errorCode: e instanceof Error && e.name === "AbortError" ? "TIMEOUT" : "NETWORK",
+        errorMessage: "이카운트 응답을 받지 못했습니다. 이카운트 판매현황에서 주문번호로 전표가 있는지 확인하세요.",
+      };
     }
   }
 
+  /** 주문서 입력 */
+  pushOrder(payload: EcountOrderPayload): Promise<EcountPushResult> {
+    return this.save("SaleOrder/SaveSaleOrder", "SaleOrderList", payload);
+  }
+
   /** 판매 입력 */
-  async pushSale(payload: EcountOrderPayload): Promise<EcountPushResult> {
-    try {
-      await this.throttleSave(); // 저장 10초 1회 제한
-      const res = await this.withSession((sess) =>
-        this.post(`${this.zoneBase}/OAPI/V2/Sale/SaveSale?SESSION_ID=${sess}`,
-          { SaleList: this.buildBulkRows(payload) })
-      );
-      return this.parseSaveResult(res, payload.orderNo);
-    } catch (e) {
-      if (e instanceof Error && e.name === "AbortError") {
-        return { ok: false, indeterminate: true, errorCode: "TIMEOUT", errorMessage: "이카운트 응답 타임아웃 — 이카운트에서 주문번호로 등록 여부를 확인하세요." };
-      }
-      return { ok: false, errorCode: "ERROR", errorMessage: e instanceof Error ? e.message : String(e) };
-    }
+  pushSale(payload: EcountOrderPayload): Promise<EcountPushResult> {
+    return this.save("Sale/SaveSale", "SaleList", payload);
   }
 
   async fetchItems(): Promise<EcountItem[]> {

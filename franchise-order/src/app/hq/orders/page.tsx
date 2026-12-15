@@ -41,7 +41,7 @@ export default async function HqOrdersPage({ searchParams }: { searchParams: Pro
             </select>
             <button className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white">조회</button>
           </form>
-          <Link href={`/hq/orders/export?${qs}`} className="flex h-10 items-center rounded-lg border border-border bg-surface px-3 text-sm font-semibold">엑셀(CSV)</Link>
+          <Link prefetch={false} href={`/hq/orders/export?${qs}`} className="flex h-10 items-center rounded-lg border border-border bg-surface px-3 text-sm font-semibold">엑셀(CSV)</Link>
         </div>
       </div>
 

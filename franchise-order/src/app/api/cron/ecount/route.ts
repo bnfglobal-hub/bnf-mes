@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createDueBatches } from "@/lib/domain/statement-data";
 import { processSyncQueue, syncStocks } from "@/lib/ecount/service";
 
 /**
@@ -18,6 +19,7 @@ export async function GET(request: Request) {
   if (!byHeader && !byQuery) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  const statementBatches = await createDueBatches();
   const queue = await processSyncQueue(3);
   let stocks: { updated: number } | { error: string };
   try {
@@ -25,5 +27,5 @@ export async function GET(request: Request) {
   } catch (e) {
     stocks = { error: e instanceof Error ? e.message : String(e) };
   }
-  return NextResponse.json({ ok: true, queue, stocks, at: new Date().toISOString() });
+  return NextResponse.json({ ok: true, statementBatches, queue, stocks, at: new Date().toISOString() });
 }

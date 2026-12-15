@@ -1,41 +1,26 @@
-"use client";
+import { redirect } from "next/navigation";
+import { getSessionProfile } from "@/lib/auth";
+import { CompanyLogo } from "@/components/ui/logo";
+import { ChangePasswordDialog } from "./change-password-dialog";
 
-import { useActionState } from "react";
-import { changePasswordAction, type ChangePasswordState } from "@/app/login/actions";
-import { Button } from "@/components/ui/button";
-import { Input, Label } from "@/components/ui/input";
+export const dynamic = "force-dynamic";
 
-export default function ChangePasswordPage() {
-  const [state, formAction, pending] = useActionState<ChangePasswordState, FormData>(changePasswordAction, {});
+/** 첫 로그인(비밀번호 1234) 직후 뜨는 팝업. 바꾸기 전에는 모든 화면이 여기로 돌아온다(requireRole). */
+export default async function ChangePasswordPage() {
+  const profile = await getSessionProfile();
+  if (!profile) redirect("/login");
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center bg-primary-light px-5">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-2xl font-black text-white">B</div>
-          <h1 className="text-xl font-bold">비밀번호를 변경해주세요</h1>
-          <p className="mt-1.5 text-sm text-muted">
-            초기 비밀번호(1234)로 로그인하셨습니다.<br />보안을 위해 새 비밀번호를 설정해야 계속 이용할 수 있습니다.
-          </p>
+    <main className="relative min-h-dvh overflow-hidden bg-background">
+      {/* 팝업 뒤 배경: 흐린 화면 모양만 (실제 데이터 없음) */}
+      <div aria-hidden className="mx-auto max-w-5xl px-5 pt-5 opacity-60 blur-[3px]">
+        <CompanyLogo />
+        <div className="mt-6 h-24 rounded-2xl bg-primary-light" />
+        <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {Array.from({ length: 8 }, (_, i) => <div key={i} className="h-32 rounded-2xl border border-border bg-surface" />)}
         </div>
-
-        <form action={formAction} className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
-          <div className="mb-4">
-            <Label htmlFor="password">새 비밀번호 (8자 이상)</Label>
-            <Input id="password" name="password" type="password" autoComplete="new-password" required minLength={8} maxLength={100} />
-          </div>
-          <div className="mb-5">
-            <Label htmlFor="confirm">새 비밀번호 확인</Label>
-            <Input id="confirm" name="confirm" type="password" autoComplete="new-password" required minLength={8} maxLength={100} />
-          </div>
-          {state.error && (
-            <p className="mb-4 rounded-lg bg-red-50 px-3 py-2.5 text-sm text-danger">{state.error}</p>
-          )}
-          <Button type="submit" size="lg" className="w-full" disabled={pending}>
-            {pending ? "변경 중..." : "비밀번호 변경"}
-          </Button>
-        </form>
       </div>
+      <ChangePasswordDialog forced={profile.must_change_password} />
     </main>
   );
 }

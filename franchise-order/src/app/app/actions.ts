@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { requireFranchise } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -10,6 +11,9 @@ import { loadCreditStatus } from "@/lib/domain/credit-data";
 import { checkCredit } from "@/lib/domain/credit";
 import { rateLimit } from "@/lib/rate-limit";
 import { notifyAdmins } from "@/lib/notify";
+import { loadVisibleProducts, canSeePrices } from "@/lib/domain/visibility-data";
+import { getCatalog } from "@/lib/franchise-data";
+import { ensureSaleVouchers, processSyncQueue } from "@/lib/ecount/service";
 
 async function getOrCreateCartId(storeId: string, profileId: string): Promise<string> {
   const admin = createAdminClient();
@@ -28,12 +32,8 @@ export async function setCartItemAction(productId: string, qty: number): Promise
   if (!parsed.success) return { ok: false, error: "잘못된 요청입니다." };
 
   const admin = createAdminClient();
-  // 취급상품 또는 공산품만 담기 가능 (URL 조작 방어)
-  const { data: sp } = await admin.from("store_products").select("id").eq("store_id", profile.store_id).eq("product_id", productId).eq("is_visible", true).maybeSingle();
-  if (!sp) {
-    const { data: general } = await admin.from("products").select("id").eq("id", productId).eq("is_general", true).eq("is_active", true).maybeSingle();
-    if (!general) return { ok: false, error: "취급하지 않는 상품입니다." };
-  }
+  // 이 매장에 허용된 품목만 담기 가능 (URL·요청 조작 방어)
+  if (qty > 0 && !(await loadVisibleProducts(profile.store_id)).has(productId)) return { ok: false, error: "취급하지 않는 상품입니다." };
 
   const cartId = await getOrCreateCartId(profile.store_id, profile.id);
   if (qty === 0) {
@@ -58,6 +58,7 @@ const placeSchema = z.object({
   requestedDeliveryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   addressId: z.string().uuid().optional(),
   clientRequestId: z.string().min(8).max(64),
+  storeId: z.string().uuid().optional(),
 });
 
 export async function placeOrderAction(input: {
@@ -65,10 +66,14 @@ export async function placeOrderAction(input: {
   requestedDeliveryDate?: string;
   addressId?: string;
   clientRequestId: string;
+  /** 화면을 연 매장 — 다른 창에서 매장을 바꿨으면 엉뚱한 매장으로 발주되지 않게 막는다 */
+  storeId?: string;
 }): Promise<{ ok: boolean; orderNo?: string; orderId?: string; plannedShipDate?: string; error?: string }> {
   const profile = await requireFranchise();
   const parsed = placeSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "요청 값이 올바르지 않습니다." };
+
+  if (parsed.data.storeId && parsed.data.storeId !== profile.store_id) return { ok: false, error: "선택한 매장이 바뀌었습니다. 화면을 새로고침해 주세요." };
 
   const rl = rateLimit(`order:${profile.id}`, 5, 60_000);
   if (!rl.ok) return { ok: false, error: "주문 요청이 너무 잦습니다. 잠시 후 다시 시도해주세요." };
@@ -87,7 +92,11 @@ export async function placeOrderAction(input: {
     addressId: parsed.data.addressId,
     clientRequestId: parsed.data.clientRequestId,
   });
-  if (result.ok) revalidatePath("/app", "layout");
+  if (result.ok) {
+    revalidatePath("/app", "layout");
+    // 발주 응답을 먼저 보낸 뒤 이 주문의 전표를 이카운트에 입력한다 (자동입력이 꺼져 있으면 아무것도 하지 않음)
+    if (result.orderId) { const id = result.orderId; after(() => processSyncQueue(2, id).then(() => undefined)); }
+  }
   return result;
 }
 
@@ -98,22 +107,8 @@ export async function reorderAction(orderId: string): Promise<{ ok: boolean; add
   const { data: order } = await admin.from("orders").select("id, store_id, order_items(product_id, qty)").eq("id", orderId).single();
   if (!order || order.store_id !== profile.store_id) return { ok: false, added: 0, skipped: 0, error: "주문을 찾을 수 없습니다." };
 
-  const { data: sps } = await admin.from("store_products").select("product_id, is_soldout, products(is_active, is_soldout, is_discontinued)")
-    .eq("store_id", profile.store_id).eq("is_visible", true)
-    .in("product_id", order.order_items.map((i: { product_id: string }) => i.product_id));
-  const available = new Set(
-    (sps ?? []).filter((sp) => {
-      const p = sp.products as unknown as { is_active: boolean; is_soldout: boolean; is_discontinued: boolean } | null;
-      return p && p.is_active && !p.is_soldout && !p.is_discontinued && !sp.is_soldout;
-    }).map((sp) => sp.product_id)
-  );
-  // 공산품도 다시 담기 허용
-  const missingIds = (order.order_items as { product_id: string }[]).map((i) => i.product_id).filter((id) => !available.has(id));
-  if (missingIds.length > 0) {
-    const { data: generals } = await admin.from("products").select("id")
-      .in("id", missingIds).eq("is_general", true).eq("is_active", true).eq("is_soldout", false).eq("is_discontinued", false);
-    for (const g of generals ?? []) available.add(g.id);
-  }
+  const { all } = await getCatalog(profile.store_id); // 허용된 품목만 들어 있다
+  const available = new Set(all.filter((i) => !i.isSoldout).map((i) => i.productId));
 
   const cartId = await getOrCreateCartId(profile.store_id, profile.id);
   let added = 0, skipped = 0;
@@ -138,6 +133,7 @@ export async function requestCancelAction(orderId: string, reason: string): Prom
   await admin.from("order_status_histories").insert({
     order_id: orderId, from_status: order.status, to_status: "CANCEL_REQUESTED", changed_by: profile.id, reason: reason || null,
   });
+  await ensureSaleVouchers(orderId).catch(() => undefined); // 아직 안 보낸 전표는 멈춘다
   await notifyAdmins("ORDER_CANCELLED", "주문 취소 요청", `${order.order_no}${reason ? ` — ${reason}` : ""}`, `/admin/orders/${orderId}`);
   revalidatePath("/app/orders");
   return { ok: true };
@@ -244,9 +240,11 @@ export async function editMyOrderAction(orderId: string, changes: { orderItemId:
   const basisAmount = basis === "WITH_VAT" ? supply + vat : supply;
   const fee = store.free_delivery_threshold != null && basisAmount >= Number(store.free_delivery_threshold) ? 0 : Number(store.delivery_fee);
   const min = checkMinOrderAmount({ supplyAmount: supply, vatAmount: vat }, Number(store.min_order_amount), basis);
+  const showPrice = await canSeePrices(profile.store_id);
+  if (!min.ok && !showPrice) return { ok: false, error: "최소 주문금액에 못 미칩니다. 본사에 문의해 주세요." };
   if (!min.ok) return { ok: false, error: `최소 주문금액까지 ${min.shortage.toLocaleString()}원 부족합니다.` };
   const credit = checkCredit(await loadCreditStatus(profile.store_id, orderId), supply + vat + fee);
-  if (!credit.ok) return { ok: false, error: credit.message };
+  if (!credit.ok) return { ok: false, error: showPrice ? credit.message : "주문 한도를 넘었습니다. 본사에 문의해 주세요." };
 
   const res = await applyOrderItemChanges(orderId, parsed.data);
   if (!res.ok) return { ok: false, error: res.error };

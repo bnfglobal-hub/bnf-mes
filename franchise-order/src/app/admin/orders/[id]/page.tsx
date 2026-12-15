@@ -5,6 +5,9 @@ import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatDateTime, formatNumber } from "@/lib/utils";
 import { ORDER_STATUS_LABEL, ORDER_STATUS_COLOR, ERP_STATUS_LABEL, ERP_STATUS_COLOR } from "@/lib/constants";
+import { loadDoorPasswords } from "@/lib/domain/address-data";
+import { VOUCHER_LABEL, type VoucherKind } from "@/lib/ecount/vouchers";
+import { VoucherPreview } from "@/components/admin/voucher-preview";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { OrderActions, OrderItemEditor } from "@/components/admin/order-actions";
@@ -24,6 +27,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
     .single();
   if (!order) notFound();
 
+  const door = (await loadDoorPasswords([order])).get(order.id);
   const shipTo = order.ship_to as { address1?: string; address2?: string; receiver?: string; phone?: string; delivery_note?: string } | null;
   const isAdmin = ["super_admin", "hq_admin"].includes(profile.role);
   const detailLines: LineDetail[] = (order.order_items as Array<Record<string, unknown>>)
@@ -45,7 +49,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
         <Link href="/admin/orders" className="rounded-full p-1.5 hover:bg-gray-100" aria-label="뒤로"><ChevronLeft size={20} /></Link>
         <h1 className="text-xl font-bold">{order.order_no}</h1>
         <Badge className={ORDER_STATUS_COLOR[order.status]}>{ORDER_STATUS_LABEL[order.status]}</Badge>
-        <Badge className={ERP_STATUS_COLOR[order.erp_status]}>ERP: {ERP_STATUS_LABEL[order.erp_status]}</Badge>
+        <Badge className={ERP_STATUS_COLOR[order.erp_status]}>이카운트: {ERP_STATUS_LABEL[order.erp_status]}</Badge>
         <Link href={`/admin/statements?id=${order.id}`} className="ml-auto rounded-xl border border-border bg-surface px-3 py-1.5 text-sm font-semibold hover:bg-gray-50">거래명세서 인쇄</Link>
       </div>
 
@@ -67,6 +71,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
                 {shipTo.delivery_note ? <span className="text-muted"> · {shipTo.delivery_note}</span> : null}
               </p>
             )}
+            {door && <p className="mt-2 rounded-lg bg-gray-50 px-3 py-2">출입문 비밀번호: <b>{door}</b></p>}
             {order.memo && <p className="mt-2 rounded-lg bg-brand-50 px-3 py-2">메모: {order.memo}</p>}
           </CardContent>
         </Card>
@@ -139,10 +144,10 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>ERP 전송 작업</CardTitle></CardHeader>
+          <CardHeader><CardTitle>이카운트 전표</CardTitle></CardHeader>
           <CardContent>
             {(order.ecount_sync_jobs as Array<Record<string, unknown>>).length === 0 ? (
-              <p className="py-4 text-center text-sm text-gray-400">전송 작업이 없습니다. (확정 시 자동 등록)</p>
+              <p className="py-4 text-center text-sm text-gray-400">아직 전표가 없습니다.</p>
             ) : (
               <ul className="space-y-2 text-sm">
                 {(order.ecount_sync_jobs as Array<Record<string, unknown>>).map((j) => (
@@ -151,8 +156,10 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
                       <Badge className={ERP_STATUS_COLOR[j.status as string]}>{ERP_STATUS_LABEL[j.status as string]}</Badge>
                       <span className="text-xs text-muted">시도 {String(j.attempts)}/{String(j.max_attempts)}</span>
                     </div>
+                    <p className="mt-1 font-medium">{j.voucher_kind ? VOUCHER_LABEL[j.voucher_kind as VoucherKind] : "예전 방식"}</p>
+                    <VoucherPreview payload={j.payload} />
                     {Boolean(j.ecount_doc_no) && <p className="mt-1">전표: {j.ecount_doc_no as string}</p>}
-                    {Boolean(j.last_error_message) && <p className="mt-1 text-xs text-danger">{j.last_error_message as string}</p>}
+                    {Boolean(j.last_error_message) && <p className={`mt-1 text-xs ${["FAILED", "MANUAL_REVIEW"].includes(j.status as string) ? "text-danger" : "text-muted"}`}>{j.last_error_message as string}</p>}
                     {Boolean(j.next_retry_at) && (j.status === "RETRYING") && <p className="mt-0.5 text-xs text-muted">다음 재시도: {formatDateTime(j.next_retry_at as string)}</p>}
                   </li>
                 ))}

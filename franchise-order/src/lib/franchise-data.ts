@@ -1,8 +1,11 @@
 import "server-only";
+import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveUnitPrice, calcAvailableStock, displayStock, type StockDisplayMode, type TaxType } from "@/lib/domain/pricing";
 import { formatYmd } from "@/lib/domain/delivery-date";
 import { nowKst, loadGradePrices } from "@/lib/domain/order-service";
+import { loadVisibleProducts, loadStoreFlags } from "@/lib/domain/visibility-data";
+import { byDealt } from "@/lib/domain/visibility";
 
 export interface CatalogItem {
   productId: string;
@@ -24,162 +27,111 @@ export interface CatalogItem {
   isNew: boolean;
   isRecommended: boolean;
   stockLabel: string | null;
-  sortOrder: number;
+  categoryOrder: number;
   isMarketPrice: boolean;
   allowBoxOrder: boolean;
   isSet: boolean;
-}
-
-async function storeGradeId(storeId: string): Promise<string | null> {
-  const admin = createAdminClient();
-  const { data } = await admin.from("stores").select("price_grade_id").eq("id", storeId).maybeSingle();
-  return data?.price_grade_id ?? null;
-}
-
-/** 가맹점 카탈로그 — 매핑된 상품만, 가맹점 단가/재고정책 적용 (서버 전용) */
-export async function getStoreCatalog(storeId: string): Promise<CatalogItem[]> {
-  const admin = createAdminClient();
-  const today = formatYmd(nowKst());
-
-  const [{ data: sps }, { data: setting }, { data: prices }] = await Promise.all([
-    admin.from("store_products")
-      .select("*, products(*, product_categories(id, name))")
-      .eq("store_id", storeId).eq("is_visible", true)
-      .order("sort_order"),
-    admin.from("system_settings").select("value").eq("key", "public.stock_display").maybeSingle(),
-    admin.from("store_prices").select("product_id, price, valid_from, valid_to")
-      .eq("store_id", storeId).lte("valid_from", today)
-      .or(`valid_to.is.null,valid_to.gte.${today}`)
-      .order("valid_from", { ascending: false }),
-  ]);
-
-  const defaultMode = ((setting?.value as string) ?? "LEVEL") as StockDisplayMode;
-  const gradeMap = await loadGradePrices(await storeGradeId(storeId));
-  const priceMap = new Map<string, number>();
-  for (const p of prices ?? []) if (!priceMap.has(p.product_id)) priceMap.set(p.product_id, Number(p.price));
-
-  const productIds = (sps ?? []).map((sp) => sp.product_id);
-  const [{ data: stocks }, { data: reservations }] = await Promise.all([
-    admin.from("inventory_snapshots").select("product_id, qty, safety_qty").in("product_id", productIds.length ? productIds : ["00000000-0000-0000-0000-000000000000"]),
-    admin.from("inventory_reservations").select("product_id, qty").eq("released", false).in("product_id", productIds.length ? productIds : ["00000000-0000-0000-0000-000000000000"]),
-  ]);
-  const stockMap = new Map<string, { qty: number; safety: number }>();
-  for (const s of stocks ?? []) {
-    const cur = stockMap.get(s.product_id) ?? { qty: 0, safety: 0 };
-    stockMap.set(s.product_id, { qty: cur.qty + Number(s.qty), safety: cur.safety + Number(s.safety_qty) });
-  }
-  const resvMap = new Map<string, number>();
-  for (const r of reservations ?? []) resvMap.set(r.product_id, (resvMap.get(r.product_id) ?? 0) + Number(r.qty));
-
-  const items: CatalogItem[] = [];
-  for (const sp of sps ?? []) {
-    const p = sp.products;
-    if (!p || !p.is_active || p.is_discontinued) continue;
-    if (sp.valid_from && sp.valid_from > today) continue;
-    if (sp.valid_to && sp.valid_to < today) continue;
-    const mode = (p.stock_display as StockDisplayMode | null) ?? defaultMode;
-    const st = stockMap.get(p.id);
-    const available = st ? calcAvailableStock(st.qty, resvMap.get(p.id) ?? 0, st.safety) : 0;
-    const soldout = p.is_soldout || sp.is_soldout;
-    items.push({
-      productId: p.id,
-      name: p.name,
-      spec: p.spec,
-      ecountItemCode: p.ecount_item_code,
-      storageType: p.storage_type,
-      taxType: p.tax_type,
-      categoryId: p.product_categories?.id ?? null,
-      categoryName: p.product_categories?.name ?? null,
-      unitPrice: resolveUnitPrice({
-        basePrice: Number(p.base_price),
-        customPrice: sp.custom_price != null ? Number(sp.custom_price) : null,
-        discountRate: sp.discount_rate != null ? Number(sp.discount_rate) : null,
-        periodPrice: priceMap.get(p.id) ?? null,
-        gradePrice: gradeMap.get(p.id) ?? null,
-      }),
-      orderUnit: p.order_unit,
-      minQty: sp.min_order_qty ?? p.min_order_qty,
-      maxQty: sp.max_order_qty ?? p.max_order_qty,
-      qtyStep: sp.qty_step ?? p.qty_step,
-      boxQty: p.box_qty,
-      thumbnailUrl: p.thumbnail_url,
-      isSoldout: soldout,
-      isNew: p.is_new,
-      isRecommended: p.is_recommended,
-      stockLabel: soldout ? "품절" : st ? displayStock(available, mode) : null,
-      sortOrder: sp.sort_order || p.sort_order,
-      isMarketPrice: !!p.is_market_price,
-      allowBoxOrder: !!p.allow_box_order && (p.box_qty ?? 0) > 1,
-      isSet: !!p.is_set,
-    });
-  }
-  return items.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "ko"));
+  /** 범용 상품(공산품)으로 허용돼 보이는 품목 */
+  isGeneral: boolean;
+  lastDealt: string | null;
+  dealCount: number;
 }
 
 /**
- * 공산품 카탈로그 — 모든 가맹점 공용. 기본 공급가 적용 (가맹점 매핑에 있으면 그 조건 우선).
- * 이미 취급상품으로 매핑된 상품은 제외한다(거래 품목 탭에 표시되므로).
+ * 가맹점 카탈로그 (서버 전용) — store_visible_products 가 허용한 품목만, 매장 단가·재고 정책을 적용해 돌려준다.
+ * - tradeItems: 기존 거래품목(판매이력·연결·과거 주문), 자주·최근 거래한 순
+ * - generalItems: 범용 상품(공산품) — 관리자가 허용한 매장만 값이 있다
+ * '단가 없음' 매장이면 단가를 0으로 지우고 showPrice=false — 브라우저로 금액이 내려가지 않는다.
  */
-export async function getGeneralCatalog(storeId: string): Promise<CatalogItem[]> {
+export const getCatalog = cache(async (storeId: string): Promise<{ tradeItems: CatalogItem[]; generalItems: CatalogItem[]; all: CatalogItem[]; showPrice: boolean }> => {
   const admin = createAdminClient();
-  const [{ data: products }, { data: sps }, { data: setting }] = await Promise.all([
-    admin.from("products").select("*, product_categories(id, name)")
-      .eq("is_general", true).eq("is_active", true).eq("is_discontinued", false)
-      .order("sort_order").order("name"),
-    admin.from("store_products").select("product_id").eq("store_id", storeId).eq("is_visible", true),
+  const today = formatYmd(nowKst());
+  const [visible, flags, { data: setting }] = await Promise.all([
+    loadVisibleProducts(storeId),
+    loadStoreFlags(storeId),
     admin.from("system_settings").select("value").eq("key", "public.stock_display").maybeSingle(),
   ]);
-  if (!products?.length) return [];
-  const mapped = new Set((sps ?? []).map((sp) => sp.product_id));
+  const showPrice = flags.statementType !== "QTY_ONLY";
+  const ids = [...visible.keys()];
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
+
   const defaultMode = ((setting?.value as string) ?? "LEVEL") as StockDisplayMode;
-  const gradeMap = await loadGradePrices(await storeGradeId(storeId));
+  const gradeMap = await loadGradePrices(flags.priceGradeId);
+  const items = (await Promise.all(chunks.map(async (chunk) => {
+    const [{ data: products, error }, { data: sps }, { data: prices }, { data: stocks }, { data: reservations }] = await Promise.all([
+      admin.from("products").select("*, product_categories(id, name, sort_order)").in("id", chunk),
+      admin.from("store_products").select("*").eq("store_id", storeId).in("product_id", chunk),
+      admin.from("store_prices").select("product_id, price, valid_from, valid_to")
+        .eq("store_id", storeId).in("product_id", chunk).lte("valid_from", today)
+        .or(`valid_to.is.null,valid_to.gte.${today}`).order("valid_from", { ascending: false }),
+      admin.from("inventory_snapshots").select("product_id, qty, safety_qty").in("product_id", chunk),
+      admin.from("inventory_reservations").select("product_id, qty").eq("released", false).in("product_id", chunk),
+    ]);
+    if (error) throw new Error(error.message);
+    const spMap = new Map((sps ?? []).map((sp) => [sp.product_id, sp]));
+    const priceMap = new Map<string, number>();
+    for (const p of prices ?? []) if (!priceMap.has(p.product_id)) priceMap.set(p.product_id, Number(p.price));
+    const stockMap = new Map<string, { qty: number; safety: number }>();
+    for (const s of stocks ?? []) {
+      const cur = stockMap.get(s.product_id) ?? { qty: 0, safety: 0 };
+      stockMap.set(s.product_id, { qty: cur.qty + Number(s.qty), safety: cur.safety + Number(s.safety_qty) });
+    }
+    const resvMap = new Map<string, number>();
+    for (const r of reservations ?? []) resvMap.set(r.product_id, (resvMap.get(r.product_id) ?? 0) + Number(r.qty));
 
-  const ids = products.map((p) => p.id);
-  const [{ data: stocks }, { data: reservations }] = await Promise.all([
-    admin.from("inventory_snapshots").select("product_id, qty, safety_qty").in("product_id", ids),
-    admin.from("inventory_reservations").select("product_id, qty").eq("released", false).in("product_id", ids),
-  ]);
-  const stockMap = new Map<string, { qty: number; safety: number }>();
-  for (const s of stocks ?? []) {
-    const cur = stockMap.get(s.product_id) ?? { qty: 0, safety: 0 };
-    stockMap.set(s.product_id, { qty: cur.qty + Number(s.qty), safety: cur.safety + Number(s.safety_qty) });
-  }
-  const resvMap = new Map<string, number>();
-  for (const r of reservations ?? []) resvMap.set(r.product_id, (resvMap.get(r.product_id) ?? 0) + Number(r.qty));
-
-  return products
-    .filter((p) => !mapped.has(p.id))
-    .map((p) => {
+    return (products ?? []).flatMap((p): CatalogItem[] => {
+      const v = visible.get(p.id);
+      const sp = spMap.get(p.id);
+      if (!v) return [];
+      if (sp?.valid_from && sp.valid_from > today) return [];
+      if (sp?.valid_to && sp.valid_to < today) return [];
       const mode = (p.stock_display as StockDisplayMode | null) ?? defaultMode;
       const st = stockMap.get(p.id);
       const available = st ? calcAvailableStock(st.qty, resvMap.get(p.id) ?? 0, st.safety) : 0;
-      return {
+      const soldout = !!(p.is_soldout || sp?.is_soldout);
+      const unitPrice = resolveUnitPrice({
+        basePrice: Number(p.base_price),
+        customPrice: sp?.custom_price != null ? Number(sp.custom_price) : null,
+        discountRate: sp?.discount_rate != null ? Number(sp.discount_rate) : null,
+        periodPrice: priceMap.get(p.id) ?? null,
+        gradePrice: gradeMap.get(p.id) ?? null,
+      });
+      return [{
         productId: p.id,
         name: p.name,
         spec: p.spec,
         ecountItemCode: p.ecount_item_code,
         storageType: p.storage_type,
-        taxType: p.tax_type as TaxType,
+        taxType: p.tax_type,
         categoryId: p.product_categories?.id ?? null,
         categoryName: p.product_categories?.name ?? null,
-        unitPrice: gradeMap.get(p.id) ?? Number(p.base_price),
+        categoryOrder: p.product_categories?.sort_order ?? 0,
+        unitPrice: showPrice ? unitPrice : 0,
         orderUnit: p.order_unit,
-        minQty: p.min_order_qty,
-        maxQty: p.max_order_qty,
-        qtyStep: p.qty_step,
+        minQty: sp?.min_order_qty ?? p.min_order_qty,
+        maxQty: sp?.max_order_qty ?? p.max_order_qty,
+        qtyStep: sp?.qty_step ?? p.qty_step,
         boxQty: p.box_qty,
         thumbnailUrl: p.thumbnail_url,
-        isSoldout: p.is_soldout,
+        isSoldout: soldout,
         isNew: p.is_new,
         isRecommended: p.is_recommended,
-        stockLabel: p.is_soldout ? "품절" : st ? displayStock(available, mode) : null,
-        sortOrder: p.sort_order,
-        isMarketPrice: !!p.is_market_price,
+        stockLabel: soldout ? "품절" : st ? displayStock(available, mode) : null,
+        isMarketPrice: showPrice && (!!p.is_market_price || unitPrice <= 0),
         allowBoxOrder: !!p.allow_box_order && (p.box_qty ?? 0) > 1,
         isSet: !!p.is_set,
-      } satisfies CatalogItem;
+        isGeneral: v.source === "GENERAL",
+        lastDealt: v.lastDealt,
+        dealCount: v.dealCount,
+      }];
     });
-}
+  }))).flat();
+
+  const tradeItems = items.filter((i) => !i.isGeneral).sort(byDealt);
+  const generalItems = items.filter((i) => i.isGeneral).sort((a, b) => a.categoryOrder - b.categoryOrder || a.name.localeCompare(b.name, "ko"));
+  return { tradeItems, generalItems, all: [...tradeItems, ...generalItems], showPrice };
+});
 
 export interface CartLine {
   productId: string;
@@ -192,14 +144,7 @@ export async function getCartLines(storeId: string, profileId: string): Promise<
   return (cart?.cart_items ?? []).map((ci: { product_id: string; qty: number }) => ({ productId: ci.product_id, qty: ci.qty }));
 }
 
-/** 최근 N개 주문에서 자주 주문한 상품 productId 목록 */
-export async function getFrequentProductIds(storeId: string, limit = 8): Promise<string[]> {
-  const admin = createAdminClient();
-  const { data: orders } = await admin.from("orders").select("id").eq("store_id", storeId)
-    .not("status", "in", "(CANCELLED,REJECTED,DRAFT)").order("ordered_at", { ascending: false }).limit(20);
-  if (!orders?.length) return [];
-  const { data: items } = await admin.from("order_items").select("product_id").in("order_id", orders.map((o) => o.id));
-  const counts = new Map<string, number>();
-  for (const it of items ?? []) counts.set(it.product_id, (counts.get(it.product_id) ?? 0) + 1);
-  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([id]) => id);
+/** 자주 주문한 품목: 3개월 판매이력 + 앱 주문에서 거래 횟수가 많은 순 */
+export function frequentIds(tradeItems: CatalogItem[], limit = 8): string[] {
+  return tradeItems.filter((i) => i.dealCount > 0).slice(0, limit).map((i) => i.productId);
 }

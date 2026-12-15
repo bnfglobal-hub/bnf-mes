@@ -54,6 +54,11 @@ export async function notifyAdmins(type: NotificationType, title: string, body?:
 /** 특정 가맹점 사용자 전원에게 알림 */
 export async function notifyStore(storeId: string, type: NotificationType, title: string, body?: string, link?: string) {
   const admin = createAdminClient();
-  const { data } = await admin.from("profiles").select("id").eq("store_id", storeId).eq("is_active", true);
+  // 매장을 여러 곳 쓰는 계정은 지금 고른 매장이 달라도 알림을 받는다
+  const { data: links } = await admin.from("store_users").select("profile_id").eq("store_id", storeId);
+  const linked = (links ?? []).map((l) => l.profile_id as string);
+  let q = admin.from("profiles").select("id").eq("is_active", true);
+  q = linked.length ? q.or(`store_id.eq.${storeId},id.in.(${linked.join(",")})`) : q.eq("store_id", storeId);
+  const { data } = await q;
   await notify({ profileIds: (data ?? []).map((p) => p.id), type, title, body, link });
 }

@@ -70,7 +70,7 @@ export async function demoLoginAction(formData: FormData) {
   if (error || !data.properties?.hashed_token) throw new Error(`시연 로그인 실패: ${error?.message ?? "토큰 없음"}`);
 
   const supabase = await createClient();
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "local" });
   const { error: vErr } = await supabase.auth.verifyOtp({ type: "email", token_hash: data.properties.hashed_token });
   if (vErr) throw new Error(`시연 로그인 실패: ${vErr.message}`);
   redirect("/");

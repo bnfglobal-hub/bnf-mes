@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { orderStatusAction, updateOrderItemsAction, requeueOrderAction } from "@/app/admin/actions";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ export function OrderActions({ orderId, status, erpStatus, isAdmin }: { orderId:
   const [error, setError] = useState<string | null>(null);
   const [reasonFor, setReasonFor] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [erpMsg, setErpMsg] = useState<string | null>(null);
 
   const change = (toStatus: string, withReason?: string) => {
     setError(null);
@@ -28,7 +30,7 @@ export function OrderActions({ orderId, status, erpStatus, isAdmin }: { orderId:
   const NEEDS_REASON = ["REJECTED", "CANCELLED"];
   const buttons: { to: string; label: string; variant?: "primary" | "outline" | "danger-outline"; adminOnly?: boolean }[] = [];
   if (status === "PENDING") buttons.push(
-    { to: "CONFIRMED", label: "주문 확정 (ERP 전송)", adminOnly: true },
+    { to: "CONFIRMED", label: "주문 확정", adminOnly: true },
     { to: "REJECTED", label: "반려", variant: "danger-outline", adminOnly: true },
   );
   if (status === "CONFIRMED") buttons.push(
@@ -53,12 +55,14 @@ export function OrderActions({ orderId, status, erpStatus, isAdmin }: { orderId:
           {b.label}
         </Button>
       ))}
-      {isAdmin && ["FAILED", "MANUAL_REVIEW", "NOT_READY"].includes(erpStatus) && status !== "PENDING" && !["CANCELLED", "REJECTED"].includes(status) && (
+      {isAdmin && ["FAILED", "NOT_READY"].includes(erpStatus) && !["CANCEL_REQUESTED", "CANCELLED", "REJECTED"].includes(status) && (
         <Button variant="outline" className="w-full" disabled={pending}
-          onClick={() => startTransition(async () => { await requeueOrderAction(orderId); router.refresh(); })}>
-          ERP 수동 재전송
+          onClick={() => startTransition(async () => { setErpMsg((await requeueOrderAction(orderId)).message); router.refresh(); })}>
+          이카운트 전표 다시 보내기
         </Button>
       )}
+      {isAdmin && erpStatus === "MANUAL_REVIEW" && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">이카운트에 전표가 들어갔는지 확인이 필요합니다. <Link href="/admin/ecount" className="font-semibold underline">이카운트 연동에서 처리하기</Link></p>}
+      {erpMsg && <p role="status" className="rounded-lg bg-gray-50 px-3 py-2 text-xs">{erpMsg}</p>}
       {reasonFor && (
         <div className="rounded-xl border border-red-100 bg-red-50/50 p-3">
           <Textarea rows={2} placeholder="사유 입력" value={reason} onChange={(e) => setReason(e.target.value)} />

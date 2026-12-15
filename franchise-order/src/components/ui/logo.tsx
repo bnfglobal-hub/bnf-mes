@@ -23,3 +23,13 @@ export function Logo({ sub, className }: { sub?: string; className?: string }) {
     </span>
   );
 }
+
+/** ㈜비엔에프글로벌 회사 로고 (가로형). 다크 모드·어두운 바탕에서는 흰 글자 로고로 바뀐다. */
+export function CompanyLogo({ className }: { className?: string }) {
+  return (
+    <picture className="inline-flex">
+      <source srcSet="/brand/bnf-logo-white.png" media="screen and (prefers-color-scheme: dark)" />
+      <img src="/brand/bnf-logo.png" alt="B&F GLOBAL 비엔에프글로벌" width={338} height={101} className={cn("h-9 w-auto", className)} />
+    </picture>
+  );
+}

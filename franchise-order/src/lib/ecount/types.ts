@@ -27,6 +27,9 @@ export interface EcountPushResult {
   errorMessage?: string;
   /** true면 성공/실패 불명확(타임아웃 등) → 재전송 금지, 수동확인 */
   indeterminate?: boolean;
+  /** true면 이카운트에 보내기 전에 멈춤(로그인 제한 등) → 나중에 그대로 다시 보내도 안전 */
+  notSent?: boolean;
+  retryAfterSec?: number;
   raw?: unknown;
 }
 
