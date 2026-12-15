@@ -17617,6 +17617,7 @@ function PageInv({mats,cats,isAdmin,rk,onUpd,onAdd,onDel,parseXL,fRef}){
         const linkedIds=selectedFav?(prodSemiMap[selectedFav.id]||[]):[];
         const displaySemis=isContextMode
           ?linkedIds.map(sid=>{const si=semiItems.find(x=>x.id===sid);const mat=mats.find(x=>x.id===sid);return si&&mat?{id:sid,n:si.n,u:si.u||mat.u,s:mat.s}:null;}).filter(Boolean)
+            .map((x,i)=>({x,i,k:(prodSemiKey[selectedFav.id]||[]).includes(x.id)?0:1})).sort((a,b)=>a.k-b.k||a.i-b.i).map(o=>o.x) /* ★ 주요 반제품을 위로, 나머지는 기존 순서 */
           :semiMatsData;
         return R('div',{className:'card',style:{padding:0,overflow:'hidden',display:'flex',flexDirection:'column',maxHeight:440}},
           R('div',{style:{padding:'10px 14px',background:isContextMode?'#FFF8F4':'#F5F3FF',borderBottom:'1px solid var(--bd)',display:'flex',alignItems:'center',justifyContent:'space-between',gap:6,flexShrink:0}},
