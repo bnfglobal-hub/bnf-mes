@@ -1,11 +1,44 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { usernameToEmail } from "@/lib/login-domain";
 import { DEMO_PORTALS, isDemoLoginEnabled, type DemoPortal } from "@/lib/demo";
+import { isDemoPassword } from "@/lib/demo-password";
+
+export interface DemoLoginState {
+  error?: string;
+}
+
+const DEMO_FAIL_LIMIT = 5;      // 접속한 곳(IP)마다
+const DEMO_TOTAL_LIMIT = 50;    // 전체 합계 — 여러 곳에서 나눠 시도하는 경우
+const DEMO_WINDOW_MIN = 15;
+const LOCKED: DemoLoginState = { error: "테스트 비밀번호를 여러 번 틀려 잠겼습니다. 15분 후 다시 시도해주세요." };
+const UNAVAILABLE: DemoLoginState = { error: "지금은 들어갈 수 없습니다. 잠시 후 다시 시도해주세요." };
+
+/** 비밀번호 확인 + 실패 횟수 제한. 통과하면 null. (일반 로그인 잠금과는 따로 센다) */
+async function checkDemoPassword(admin: ReturnType<typeof createAdminClient>, input: string): Promise<DemoLoginState | null> {
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const ipKey = `demo:${ip}`;
+  const totalKey = "demo-total";
+  const { data: lockedUntil, error } = await admin.rpc("login_locked_until", { p_keys: [ipKey, totalKey] });
+  if (error) return UNAVAILABLE;
+  if (lockedUntil) return LOCKED;
+  // 확인 전에 먼저 한 번으로 세어, 동시에 여러 번 보내도 한도를 넘지 못하게 한다
+  const { data: tries, error: countError } = await admin.rpc("login_register_failure", { p_key: ipKey, p_limit: DEMO_FAIL_LIMIT, p_window_min: DEMO_WINDOW_MIN, p_lock_min: DEMO_WINDOW_MIN });
+  if (countError) return UNAVAILABLE;
+  if (Number(tries) > DEMO_FAIL_LIMIT) return LOCKED;
+  if (isDemoPassword(input)) {
+    await admin.from("login_attempts").delete().eq("key", ipKey);
+    return null;
+  }
+  await admin.rpc("login_register_failure", { p_key: totalKey, p_limit: DEMO_TOTAL_LIMIT, p_window_min: DEMO_WINDOW_MIN, p_lock_min: DEMO_WINDOW_MIN });
+  const left = DEMO_FAIL_LIMIT - Number(tries);
+  return left <= 0 ? LOCKED : { error: `테스트 비밀번호가 맞지 않습니다. ${left}번 더 틀리면 15분 동안 잠깁니다.` };
+}
 
 /** 프랜차이즈 본사 시연 계정이 없으면 첫 번째 브랜드로 만든다. */
 async function ensureBrandDemoUser(admin: ReturnType<typeof createAdminClient>, username: string) {
@@ -55,14 +88,16 @@ async function ensureSupplierDemoUser(admin: ReturnType<typeof createAdminClient
   }
 }
 
-/** 비밀번호 없이 시연 계정으로 로그인 (DEMO_LOGIN_ENABLED=true 일 때만). */
-export async function demoLoginAction(formData: FormData) {
+/** 테스트 비밀번호가 맞으면 시연 계정으로 로그인 (DEMO_LOGIN_ENABLED=true 일 때만). */
+export async function demoLoginAction(_prev: DemoLoginState, formData: FormData): Promise<DemoLoginState> {
   if (!isDemoLoginEnabled()) redirect("/login");
   const portal = formData.get("portal") as DemoPortal;
   const target = DEMO_PORTALS[portal];
   if (!target) redirect("/login");
 
   const admin = createAdminClient();
+  const denied = await checkDemoPassword(admin, String(formData.get("demo_password") ?? ""));
+  if (denied) return denied;
   if (portal === "brand") await ensureBrandDemoUser(admin, target.username);
   if (portal === "supplier") await ensureSupplierDemoUser(admin, target.username);
 
