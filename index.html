@@ -17280,12 +17280,11 @@ function PageInv({mats,cats,isAdmin,rk,onUpd,onAdd,onDel,parseXL,fRef}){
       const{data:d}=await sbClient.from('app_state').select('tt:state_data->trade_top').eq('id',1).maybeSingle();
       const sales=d&&d.tt&&d.tt.sales;
       if(!sales){alert('이카운트 품목별 매출 데이터가 없습니다.\nPC에서 ec_top.py를 먼저 실행해주세요.');setMuApplying(false);return;}
-      /* 올해(1월~오늘) 월 키들 + 경과 개월수 (이번달은 일수 비례) */
-      const now=new Date();const yr=now.getFullYear();
-      const yms=[];for(let m=1;m<=now.getMonth()+1;m++){const k=yr+'-'+String(m).padStart(2,'0');if(sales[k])yms.push(k);}
-      if(!yms.length){alert(yr+'년 판매 데이터가 없습니다.');setMuApplying(false);return;}
-      const daysInMon=new Date(yr,now.getMonth()+1,0).getDate();
-      const elapsed=now.getMonth()+now.getDate()/daysInMon; /* 예: 7/24 → 6+24/31 ≈ 6.77개월 */
+      /* 2026-12-15 사장 지시: 월사용량 = 이카운트 전월 판매수량 (예전: 올해 월평균) */
+      const now=new Date();const pd=new Date(now.getFullYear(),now.getMonth()-1,1);
+      const pk=pd.getFullYear()+'-'+String(pd.getMonth()+1).padStart(2,'0');
+      if(!sales[pk]||!Object.keys(sales[pk]).length){alert(pk+' 판매 데이터가 없습니다.\nPC에서 ec_top.py를 먼저 실행해주세요.');setMuApplying(false);return;}
+      const yms=[pk];const elapsed=1;
       /* 이름 정규화: 공백 제거, 앞 [제품]/[분류] 접두 제거, 뒤 단위 [ea]/[box]/[kg] 제거 */
       const norm=(s)=>String(s||'').replace(/\s/g,'')
         .replace(/^\[[^\]]*\]/,'')
@@ -17304,14 +17303,14 @@ function PageInv({mats,cats,isAdmin,rk,onUpd,onAdd,onDel,parseXL,fRef}){
         if(hit&&hit.avg>0)matches.push({m,total:hit.total,avg:hit.avg});
         else misses.push(m.n);
       });
-      if(!matches.length){alert('올해 판매와 매칭되는 즐겨찾기 품목이 없습니다.');setMuApplying(false);return;}
-      const msg=yr+'년 1월~오늘 판매 기준 월평균('+elapsed.toFixed(1)+'개월)을 월사용량에 적용합니다:\n\n'
-        +matches.map(x=>'· '+x.m.n+'\n    누적 '+x.total.toLocaleString()+x.m.u+' → 월평균 '+x.avg.toLocaleString()+x.m.u).join('\n')
+      if(!matches.length){alert('전월('+pk+') 판매와 매칭되는 즐겨찾기 품목이 없습니다.');setMuApplying(false);return;}
+      const msg='이카운트 전월('+pk+') 판매수량을 월사용량에 적용합니다:\n\n'
+        +matches.map(x=>'· '+x.m.n+'\n    '+(+x.m.mu||0).toLocaleString()+' → '+x.avg.toLocaleString()+x.m.u).join('\n')
         +(misses.length?'\n\n⚠ 매칭 안 됨('+misses.length+'): '+misses.slice(0,5).join(', ')+(misses.length>5?' 외':''):'')
         +'\n\n적용할까요?';
       if(!window.confirm(msg)){setMuApplying(false);return;}
       matches.forEach(x=>onUpd(x.m.id,'mu',x.avg));
-      alert('✅ '+matches.length+'개 품목의 월사용량을 올해 월평균 판매량으로 업데이트했습니다.');
+      alert('✅ '+matches.length+'개 품목의 월사용량을 전월('+pk+') 판매수량으로 업데이트했습니다.');
     }catch(e){alert('적용 실패: '+e.message);}
     setMuApplying(false);
   };
@@ -17530,9 +17529,9 @@ function PageInv({mats,cats,isAdmin,rk,onUpd,onAdd,onDel,parseXL,fRef}){
             R('div',{style:{fontSize:9.5,color:'#B8AEA6',fontWeight:500,marginTop:2}},'드래그로 폴더 이동 · 우클릭으로 색 변경')
           ),
           R('div',{style:{display:'flex',alignItems:'center',gap:6,flexShrink:0}},
-            isAdmin&&R('button',{onClick:applyPrevMonthSales,disabled:muApplying,title:'올해(1월~오늘) 판매량의 월평균을 즐겨찾기 품목 월사용량에 적용',
+            isAdmin&&R('button',{onClick:applyPrevMonthSales,disabled:muApplying,title:'이카운트 전월 판매수량을 즐겨찾기 품목 월사용량에 적용',
               style:{border:'1px solid var(--p)',background:muApplying?'#F4F1EE':'#fff',color:'var(--p)',borderRadius:7,padding:'4px 9px',fontSize:9.5,fontWeight:700,cursor:muApplying?'default':'pointer',fontFamily:'inherit',whiteSpace:'nowrap'}},
-              muApplying?'적용 중...':'📈 올해평균→월사용량'),
+              muApplying?'적용 중...':'📈 전월판매→월사용량'),
             R('button',{onClick:()=>setFavShowSales(v=>!v),title:'올해 누적판매·작년판매 열 보이기/숨기기',
               style:{border:'1px solid '+(favShowSales?'#2563EB':'var(--bd)'),background:favShowSales?'#EFF6FF':'#fff',color:favShowSales?'#2563EB':'#6E645C',borderRadius:7,padding:'4px 9px',fontSize:9.5,fontWeight:700,cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap'}},
               favShowSales?'📊 판매 실적 숨기기':'📊 판매 실적 보기'),
