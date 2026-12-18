@@ -13693,7 +13693,7 @@ function salesGroup(list){
   return Object.keys(g).map(k=>{
     const es=g[k].slice().sort((a,b)=>String(b.at).localeCompare(String(a.at)));
     const last=es[0];
-    const sameItem=es.filter(e=>String(e.item||'')===String(last.item||''));
+    const sameItem=last.item?es.filter(e=>String(e.item||'')===String(last.item)):es;   /* 분류 없는 글이 최신이면 전체에서 일정 찾음 */
     const nx=sameItem.find(e=>e.nextDate);
     /* 다음 일정: 같은 품목에서 가장 최근에 잡힌 일정 (최근 글이 통화 메모라 일정이 없어도 이어서 보임) */
     return{key:k,cust:last.cust,custCode:last.custCode||'',last,status:salesStatus(es),note:es.find(e=>!salesIsSys(e))||last,entries:es,stage:last.stage||'',nxId:nx?nx.id:'',
@@ -13717,6 +13717,26 @@ function SalesNext({date,todo,stage,small}){
     todo||'',over?R('span',{style:{fontSize:10.5,marginLeft:4,color:'#B91C1C'}},'지남'):null);
 }
 
+/* 분류(품목) 고르기 — 기존 분류 칩 + 분류 없음 + 새 분류 직접 입력 (2026-12-18).
+   예전엔 거래처의 직전 글 품목이 자동으로 붙어 다른 제품 문의가 엉뚱한 분류로 들어갔음 → 자동으로 붙이지 않는다 */
+function SalesItemPick({items,value,onPick,busy,direct,autoFocus}){
+  const[txt,setTxt]=useState('');
+  const v=String(value||'');
+  const list=(items||[]).slice();
+  if(v&&!list.includes(v))list.push(v);
+  const chip=(x,label)=>R('button',{key:'p'+x,type:'button',disabled:busy,'aria-pressed':v===x,onClick:()=>onPick(x),
+    style:{fontSize:12,padding:'5px 11px',borderRadius:999,cursor:busy?'default':'pointer',fontFamily:'inherit',maxWidth:'100%',textAlign:'left',
+      border:'1px solid '+(v===x?'var(--p)':'#E4DED8'),background:v===x?'#FFF3ED':'#fff',color:v===x?'var(--p)':'#5E554D',fontWeight:v===x?700:500}},label);
+  const add=raw=>{const t=String(typeof raw==='string'?raw:txt).trim();if(!t||busy)return;setTxt('');onPick(t);};
+  return R('div',{role:'group','aria-label':'분류 선택',style:{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}},
+    ...list.map(x=>chip(x,x)),chip('','분류 없음'),
+    R('input',{value:txt,disabled:busy,autoFocus:!!autoFocus,maxLength:60,autoComplete:'off',placeholder:'새 분류 입력','aria-label':'새 분류 입력',
+      onChange:e=>{setTxt(e.target.value);},onBlur:()=>{if(!direct)add();},
+      onKeyDown:e=>{if(e.key==='Enter'){e.preventDefault();const el=e.currentTarget;setTimeout(()=>add(el.value),0);}}   /* 한글 조합 중 Enter도 마지막 글자까지 반영 */,
+      style:{boxSizing:'border-box',width:150,padding:'5px 10px',fontSize:13,border:'1px dashed #D9D2CB',borderRadius:999,fontFamily:'inherit',background:'#fff',color:'var(--t)'}}),
+    txt.trim()&&R('button',{type:'button',disabled:busy,onMouseDown:e=>e.preventDefault(),onClick:add,
+      style:{fontSize:12,fontWeight:700,padding:'5px 11px',borderRadius:999,border:'none',background:'var(--p)',color:'#fff',cursor:'pointer',fontFamily:'inherit'}},'적용'));
+}
 /* 작성 폼: 거래처(이카운트 거래처 + 기존 기록 거래처 검색, 새 이름도 가능)·품목·진행 내용·현재 단계·다음 일정 */
 function SalesLogForm({user,groups,preset,edit,onClose,onSaved,cfg}){
   cfg=cfg||bnfLogCfg('sales');
@@ -13735,8 +13755,7 @@ function SalesLogForm({user,groups,preset,edit,onClose,onSaved,cfg}){
     sbClient.from('app_state').select('v:state_data->ecount_customers').eq('id',4).maybeSingle()
       .then(({data})=>setCusts(((data&&data.v&&data.v.list)||[]).filter(c=>c&&c.name))).catch(()=>{});},[]);
   const grp=cust?(groups||[]).find(g=>g.key===salesCustKey({cust:cust.name,custCode:cust.code})):null;
-  /* 거래처·품목을 고르면 그 영업 건의 현재 단계로 시작 */
-  useEffect(()=>{if(edit||cfg.titleMode)return;if(grp&&!item.trim()&&grp.last&&grp.last.item)setItem(grp.last.item);},[grp&&grp.key]);
+  /* 분류(품목)를 고르면 그 영업 건의 현재 단계로 시작 */
   useEffect(()=>{
     if(edit)return;   /* 수정할 때는 그 글의 단계를 그대로 둔다 */
     const it=item.trim();
@@ -13819,12 +13838,8 @@ function SalesLogForm({user,groups,preset,edit,onClose,onSaved,cfg}){
                 '"'+kw.trim()+'" 새 거래처로 작성')))),
       /* 품목 (이슈는 없음) */
       !cfg.titleMode&&R('div',{style:{marginBottom:12}},
-        R('label',{style:lab},'품목'),
-        R('input',{value:item,onChange:e=>setItem(e.target.value),placeholder:'예: 청국장 500g',list:'sl-items',style:inp}),
-        R('datalist',{id:'sl-items'},...((grp&&grp.items)||[]).map(x=>R('option',{key:x,value:x}))),
-        grp&&grp.items.length>1&&R('div',{style:{display:'flex',gap:6,flexWrap:'wrap',marginTop:6}},
-          ...grp.items.map(x=>R('button',{key:x,onClick:()=>setItem(x),style:{fontSize:12,padding:'4px 10px',borderRadius:999,cursor:'pointer',fontFamily:'inherit',
-            border:'1px solid '+(item===x?'var(--p)':'var(--bd)'),background:item===x?'#FFF3ED':'#fff',color:item===x?'var(--p)':'#4A423C',fontWeight:item===x?700:500}},x)))),
+        R('label',{style:lab},'분류 (품목) ',R('span',{style:{fontWeight:500,color:'var(--tm)'}},'(직접 선택 — 비워 두면 분류 없음)')),
+        R(SalesItemPick,{items:edit?((groups||[]).find(g=>g.key===salesCustKey(edit))||{items:[]}).items:((grp&&grp.items)||[]),value:item,onPick:setItem})),
       /* 진행 내용 */
       R('div',{style:{marginBottom:12}},
         R('label',{style:lab},'진행 내용'),
@@ -13853,16 +13868,16 @@ function SalesLogForm({user,groups,preset,edit,onClose,onSaved,cfg}){
 /* 상세 패널 바로 입력칸 (monday Updates 방식) — 버튼 없이 패널 위에서 바로 타이핑해 저장. Ctrl+Enter 저장 */
 function SalesInlineComposer({cfg,user,grp,itemF,onSaved}){
   const latestOf=it=>grp.entries.find(x=>String(x.item||'')===String(it||''));
-  const initItem=cfg.titleMode?'':(itemF||(grp.last&&grp.last.item)||'');
+  const initItem=cfg.titleMode||itemF==='__none'?'':(itemF||'');   /* 분류는 필터로 고른 경우에만 채움 — 직전 글 품목을 자동으로 붙이지 않음 */
   const[item,setItem]=useState(initItem);
   const[body,setBody]=useState('');
-  const[stage,setStage]=useState(()=>{const e=cfg.titleMode?grp.last:latestOf(initItem);return salesStageDefault(cfg,e&&e.stage);});
+  const[stage,setStage]=useState(()=>{const e=cfg.titleMode?grp.last:(latestOf(initItem)||grp.last);return salesStageDefault(cfg,e&&e.stage);});
   const[nextDate,setNextDate]=useState('');
   const[nextTodo,setNextTodo]=useState('');
   const[open,setOpen]=useState(false);   /* 입력칸을 누르면 단계·일정 줄이 펼쳐짐 */
   const[busy,setBusy]=useState(false);
   const[err,setErr]=useState('');
-  useEffect(()=>{if(cfg.titleMode)return;if(itemF){setItem(itemF);const e=latestOf(itemF);if(e&&e.stage)setStage(salesStageDefault(cfg,e.stage));}},[itemF]);
+  useEffect(()=>{if(cfg.titleMode)return;if(itemF){const it=itemF==='__none'?'':itemF;setItem(it);const e=latestOf(it);if(e&&e.stage)setStage(salesStageDefault(cfg,e.stage));}},[itemF]);
   const save=async()=>{
     if(busy)return;
     if(!body.trim()){setErr('내용을 입력해 주세요.');return;}
@@ -13876,7 +13891,7 @@ function SalesInlineComposer({cfg,user,grp,itemF,onSaved}){
     try{
       const{error}=await sbClient.rpc('append_sales_log',{k:cfg.key,entry});
       if(error)throw error;
-      setBody('');setNextDate('');setNextTodo('');setOpen(false);setBusy(false);
+      setBody('');setNextDate('');setNextTodo('');setOpen(false);setBusy(false);if(!cfg.titleMode)setItem(initItem);
       onSaved(entry,'inline');
     }catch(e){setErr('저장하지 못했습니다: '+((e&&e.message)||e));setBusy(false);}
   };
@@ -13887,9 +13902,9 @@ function SalesInlineComposer({cfg,user,grp,itemF,onSaved}){
       placeholder:'여기에 바로 진행 내용을 쓰세요 — '+cfg.ph.replace(/^예:\s*/,'예: '),'aria-label':'진행 내용',
       style:{width:'100%',boxSizing:'border-box',border:'none',outline:'none',resize:'vertical',fontSize:13.5,lineHeight:1.55,fontFamily:'inherit',color:'var(--t)',background:'transparent',padding:2}}),
     (open||body)&&R('div',{style:{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',marginTop:6,paddingTop:8,borderTop:'1px solid #F2EEEA'}},
-      !cfg.titleMode&&R('input',{value:item,onChange:e=>{setItem(e.target.value);const x=latestOf(e.target.value.trim());if(x&&x.stage)setStage(salesStageDefault(cfg,x.stage));},
-        list:'sl-inline-items-'+grp.key,placeholder:'품목','aria-label':'품목',style:{...inp,width:130}}),
-      !cfg.titleMode&&R('datalist',{id:'sl-inline-items-'+grp.key},...grp.items.map(x=>R('option',{key:x,value:x}))),
+      !cfg.titleMode&&R('div',{style:{flex:'1 1 100%',display:'flex',gap:8,alignItems:'flex-start'}},
+        R('span',{style:{fontSize:12,fontWeight:700,color:'#4A423C',padding:'6px 0',flexShrink:0}},'분류'),
+        R(SalesItemPick,{items:grp.items,value:item,onPick:v=>{setItem(v);const x=latestOf(v);if(v&&x&&x.stage)setStage(salesStageDefault(cfg,x.stage));}})),
       R('select',{value:stage,onChange:e=>setStage(e.target.value),'aria-label':'현재 단계',style:{...inp,width:'auto'}},...cfg.stages.map(x=>R('option',{key:x,value:x},x))),
       R('input',{type:'date',value:nextDate,onChange:e=>setNextDate(e.target.value),'aria-label':'다음 일정 날짜',title:'다음 일정 (선택)',style:{...inp,width:138}}),
       R('input',{value:nextTodo,onChange:e=>setNextTodo(e.target.value),placeholder:'다음 할 일 (선택)','aria-label':'다음 할 일',style:{...inp,flex:'1 1 120px'}}),
@@ -13898,10 +13913,12 @@ function SalesInlineComposer({cfg,user,grp,itemF,onSaved}){
     err&&R('div',{role:'alert',style:{marginTop:6,fontSize:12,color:'#B91C1C',fontWeight:600}},err));
 }
 /* 카드 맨 위 빠른 입력 줄 (2026-12-04) — 거래처(제목)·내용만 쓰고 Enter로 바로 저장.
-   이미 있는 거래처/제목이면 그 항목의 품목·단계를 이어받아 덧붙이고, 없으면 새 항목으로 생성 */
+   이미 있는 거래처/제목이면 그 항목에 덧붙이고(단계만 이어받음), 없으면 새 항목으로 생성.
+   분류(품목)는 내용을 쓰면 아래에 나오는 줄에서 직접 고른다 — 자동으로 붙이지 않음 (2026-12-18) */
 function SalesQuickAdd({cfg,user,groups,onSaved,narrow}){
   const[name,setName]=useState('');
   const[body,setBody]=useState('');
+  const[item,setItem]=useState('');
   const[custs,setCusts]=useState(null);
   const[busy,setBusy]=useState(false);
   const[err,setErr]=useState('');
@@ -13912,6 +13929,8 @@ function SalesQuickAdd({cfg,user,groups,onSaved,narrow}){
   const norm=s=>String(s||'').replace(/\s/g,'').toLowerCase();
   const opts=useMemo(()=>{const m=new Map();(groups||[]).forEach(g=>m.set(norm(g.cust),g.cust));
     (custs||[]).forEach(c=>{if(!m.has(norm(c.name)))m.set(norm(c.name),c.name);});return [...m.values()];},[groups,custs]);
+  const curG=name.trim()?(groups||[]).find(x=>norm(x.cust)===norm(name)):null;
+  useEffect(()=>{setItem('');},[curG?curG.key:'']);   /* 거래처가 바뀌면 고른 분류도 초기화 */
   /* 값은 화면 입력칸에서 직접 읽는다 — 휴대폰 한글 입력은 마지막 글자가 '조합 중'이라
      state에 아직 안 들어온 상태에서 ⏎/저장이 눌리는 일이 있음 (2026-12-08 모바일 저장 안 됨) */
   const save=async()=>{
@@ -13923,16 +13942,17 @@ function SalesQuickAdd({cfg,user,groups,onSaved,narrow}){
     setBusy(true);setErr('');
     const g=(groups||[]).find(x=>norm(x.cust)===norm(nm0));
     const ec=!g&&(custs||[]).find(c=>norm(c.name)===norm(nm0));
-    const last=g&&g.entries.find(e=>!e.done)||null;
+    const it=cfg.titleMode?'':item.trim();
+    const last=g&&(it&&g.entries.find(e=>!e.done&&String(e.item||'')===it)||g.entries.find(e=>!e.done))||null;
     const nm=String((user&&user.name)||'').trim(),pos=String((user&&user.position)||'').trim();
     const entry={id:'sl'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),
-      cust:g?g.cust:(ec?ec.name:nm0),custCode:g?(g.custCode||''):(ec?(ec.code||''):''),item:last?(last.item||''):'',body:body0,
+      cust:g?g.cust:(ec?ec.name:nm0),custCode:g?(g.custCode||''):(ec?(ec.code||''):''),item:cfg.titleMode?(last?(last.item||''):''):it,body:body0,
       stage:salesStageDefault(cfg,last&&last.stage),nextDate:'',nextTodo:'',
       by:(pos&&!nm.endsWith(pos))?nm+' '+pos:nm,byId:(user&&user.id)||'',at:new Date().toISOString()};
     try{
       const{error}=await sbClient.rpc('append_sales_log',{k:cfg.key,entry});
       if(error)throw error;
-      setName('');setBody('');setBusy(false);
+      setName('');setBody('');setItem('');setBusy(false);
       try{if(nameRef.current)nameRef.current.blur();if(bodyRef.current)bodyRef.current.blur();}catch(x){}
       onSaved(entry,'quick');
     }catch(e){setErr('저장하지 못했습니다: '+((e&&e.message)||e));setBusy(false);}
@@ -13952,6 +13972,9 @@ function SalesQuickAdd({cfg,user,groups,onSaved,narrow}){
         style:{...inp,flex:'1 1 200px'}}),
       R('button',{type:'submit',disabled:busy,
         style:{background:'var(--p)',color:'#fff',border:'none',borderRadius:8,padding:narrow?'10px 16px':'8px 14px',fontSize:narrow?14:12.5,fontWeight:700,cursor:busy?'default':'pointer',fontFamily:'inherit',whiteSpace:'nowrap',opacity:busy?.6:1}},busy?'저장 중…':'저장')),
+    !cfg.titleMode&&name.trim()&&(body||item||(curG&&curG.items.length>0))&&R('div',{style:{display:'flex',gap:8,alignItems:'flex-start',marginTop:8}},
+      R('span',{style:{fontSize:12,fontWeight:700,color:'#4A423C',padding:'6px 0',flexShrink:0}},'분류'),
+      R(SalesItemPick,{items:(curG&&curG.items)||[],value:item,onPick:setItem})),
     err&&R('div',{role:'alert',style:{marginTop:5,fontSize:12,color:'#B91C1C',fontWeight:600}},err));
 }
 function HomeSalesProgress({user,type}){
@@ -14045,6 +14068,24 @@ function HomeSalesProgress({user,type}){
     try{const sl=window.getSelection&&window.getSelection();if(sl&&sl.removeAllRanges)sl.removeAllRanges();}catch(x){}
     if(!canEdit(e)){try{bnfToast('작성자 본인이나 관리자만 수정할 수 있습니다');}catch(x){}return;}
     setForm({edit:e});};
+  /* 기록의 분류만 바로 바꾸기 (2026-12-18) */
+  const[catId,setCatId]=useState('');
+  const[catBusy,setCatBusy]=useState(false);
+  const setCat=async(e,v)=>{
+    if(catBusy)return;
+    if(String(e.item||'')===v){setCatId('');return;}
+    setCatBusy(true);
+    const nm=String((user&&user.name)||'').trim(),pos=String((user&&user.position)||'').trim();
+    const entry=Object.assign({},e,{item:v,editedBy:(pos&&!nm.endsWith(pos))?nm+' '+pos:nm,editedAt:new Date().toISOString()});
+    try{
+      const{error}=await sbClient.rpc('update_sales_log',{k:KEY,eid:e.id,entry});
+      if(error)throw error;
+      setList(l=>(l||[]).map(x=>x.id===e.id?entry:x));setCatId('');setItemF('');
+      try{bnfToast(v?'분류를 ['+v+'](으)로 바꿨습니다':'분류를 없앴습니다');}catch(x){}
+      setTimeout(load,400);
+    }catch(x){try{bnfToast('분류를 바꾸지 못했습니다: '+((x&&x.message)||x));}catch(y){}}
+    setCatBusy(false);
+  };
   const delEntry=async e=>{
     if(!canEdit(e)){try{bnfToast('작성자 본인이나 관리자만 삭제할 수 있습니다');}catch(x){}return;}
     if(!confirm('이 기록을 삭제할까요?\n'+e.cust+' · '+salesFmtAtFull(e.at)+'\n\n'+String(e.body||'').slice(0,60)+'\n\n삭제하면 되돌릴 수 없습니다.'))return;
@@ -14129,7 +14170,8 @@ function HomeSalesProgress({user,type}){
       R('tbody',null,...viewRows.map(rowEl))));
   /* 상세 패널: 거래처 이력 (최신순), 품목 필터 */
   const panel=cur&&(()=>{
-    const ents=itemF?cur.entries.filter(e=>String(e.item||'')===itemF):cur.entries;
+    const noCat=cfg.titleMode?0:cur.entries.filter(e=>!e.item).length;
+    const ents=itemF?cur.entries.filter(e=>String(e.item||'')===(itemF==='__none'?'':itemF)):cur.entries;
     const chip=(v,label)=>R('button',{key:'f'+v,onClick:()=>setItemF(v),'aria-pressed':itemF===v,
       style:{fontSize:12,padding:'4px 11px',borderRadius:999,cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap',
         border:'1px solid '+(itemF===v?'var(--p)':'#E4DED8'),background:itemF===v?'#FFF3ED':'#fff',color:itemF===v?'var(--p)':'#5E554D',fontWeight:itemF===v?700:500}},label);
@@ -14144,8 +14186,8 @@ function HomeSalesProgress({user,type}){
             title:x[0]==='done'?'완료 목록으로 옮겨 따로 보관합니다':x[1]+' 상태로 바꿉니다',
             style:{border:'1px solid '+(on?x[4]:'#E4DED8'),background:on?x[2]:'#fff',color:on?x[3]:'#7A6F66',borderRadius:8,padding:narrow?'9px 11px':'6px 11px',fontSize:12.5,fontWeight:on?800:600,
               cursor:doneBusy||on?'default':'pointer',fontFamily:'inherit',whiteSpace:'nowrap',opacity:doneBusy?.6:1}},(on?'✓ ':'')+x[1]);}))),
-      cur.items.length>1&&R('div',{style:{display:'flex',gap:6,flexWrap:'wrap',padding:narrow?'10px 16px 0':'10px 0 0'}},
-        chip('','전체 '+cur.entries.length),...cur.items.map(x=>chip(x,x+' '+cur.entries.filter(e=>e.item===x).length))),
+      (cur.items.length>1||(cur.items.length>0&&noCat>0))&&R('div',{style:{display:'flex',gap:6,flexWrap:'wrap',padding:narrow?'10px 16px 0':'10px 0 0'}},
+        chip('','전체 '+cur.entries.length),...cur.items.map(x=>chip(x,x+' '+cur.entries.filter(e=>e.item===x).length)),noCat>0&&chip('__none','분류 없음 '+noCat)),
       R('div',{style:{padding:narrow?'0 16px':0}},R(SalesInlineComposer,{key:cur.key,cfg,user,grp:cur,itemF,onSaved})),
       R('div',{style:{flex:1,minHeight:0,overflowY:'auto',padding:narrow?'4px 16px 24px':'0'}},
         ...ents.map((e,i)=>R('div',{key:e.id||i,onDoubleClick:()=>editEntry(e),title:'더블클릭하면 수정합니다',style:{padding:'12px 0',borderBottom:i<ents.length-1?'1px solid #F2EEEA':'none',cursor:'default'}},
@@ -14159,8 +14201,12 @@ function HomeSalesProgress({user,type}){
               R('button',{onClick:ev=>{ev.stopPropagation();delEntry(e);},'aria-label':'이 기록 삭제',
                 style:{border:'1px solid #F3D4D4',background:'#fff',color:'#B91C1C',borderRadius:6,padding:'3px 9px',fontSize:11.5,fontWeight:600,cursor:'pointer',fontFamily:'inherit'}},'삭제'))),
           R('div',{style:{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap',marginTop:5}},
-            e.item&&R('span',{style:{fontSize:12,fontWeight:700,color:'#3F3833'}},e.item),
+            !cfg.titleMode&&canEdit(e)?R('button',{type:'button',onClick:ev=>{ev.stopPropagation();setCatId(catId===e.id?'':e.id);},onDoubleClick:ev=>ev.stopPropagation(),'aria-expanded':catId===e.id,title:'눌러서 분류를 바꿉니다',
+                style:{border:'1px '+(e.item?'solid':'dashed')+' #D9D2CB',background:catId===e.id?'#FFF3ED':'#fff',borderRadius:6,padding:'2px 8px',fontSize:12,fontWeight:e.item?700:500,color:e.item?'#3F3833':'#8C8279',cursor:'pointer',fontFamily:'inherit',textAlign:'left'}},(e.item||'분류 선택')+' ▾')
+              :e.item&&R('span',{style:{fontSize:12,fontWeight:700,color:'#3F3833'}},e.item),
             R(SalesStageBadge,{stage:e.stage})),
+          catId===e.id&&R('div',{onDoubleClick:ev=>ev.stopPropagation(),style:{marginTop:8,padding:10,border:'1px solid #F2C3AC',borderRadius:10,background:'#FFFCFA'}},
+            R(SalesItemPick,{items:cur.items,value:e.item||'',busy:catBusy,direct:true,onPick:v=>setCat(e,v)})),
           R('div',{style:{fontSize:13.5,color:'#2E2620',lineHeight:1.6,marginTop:6,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},e.body),
           (e.nextDate||e.nextTodo)&&R('div',{style:{marginTop:6,fontSize:12,color:'#6E645C'}},'다음 일정 ',R(SalesNext,{date:e.nextDate,todo:e.nextTodo,stage:e.id===cur.nxId&&cur.status!=='hold'?cur.stage:SALES_DONE[0],small:true}))))));
     if(narrow)return R('div',{role:'dialog','aria-label':cur.cust+' '+cfg.title+' 이력',style:{position:'fixed',inset:0,background:'#fff',zIndex:10004,display:'flex',flexDirection:'column'}},inner);
