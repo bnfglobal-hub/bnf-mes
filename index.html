@@ -14011,7 +14011,14 @@ function HomeSalesProgress({user,type}){
   const showDone=view==='done';
   const activeRows=useMemo(()=>rows.filter(g=>g.status!=='done'),[rows]);
   const doneRows=useMemo(()=>groups.filter(g=>g.status==='done'),[groups]);
-  const viewRows=useMemo(()=>view==='done'?doneRows:view==='all'?activeRows:activeRows.filter(g=>g.status===view),[view,activeRows,doneRows]);
+  /* 검색 (2026-12-18): 거래처·분류·내용·단계·작성자·다음 할 일. 띄어쓰기로 여러 단어. '전체'에서는 완료 항목까지 찾는다 */
+  const[q,setQ]=useState('');
+  const qs=useMemo(()=>q.toLowerCase().split(/\s+/).filter(Boolean),[q]);
+  const entHit=e=>{const t=[e.cust,e.item,e.body,e.stage,e.by,e.nextTodo].join(' ').toLowerCase().replace(/\s/g,'');return qs.every(w=>t.includes(w));};
+  const viewRows=useMemo(()=>{
+    const base=view==='done'?doneRows:view==='all'?(qs.length?activeRows.concat(doneRows):activeRows):activeRows.filter(g=>g.status===view);
+    return qs.length?base.filter(g=>g.entries.some(entHit)):base;
+  },[view,activeRows,doneRows,qs]);
   const cur=sel?viewRows.find(g=>g.key===sel):null;
   useEffect(()=>{if(narrow&&cur){const o=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.body.style.overflow=o;};}},[narrow,!!cur]);
   /* PC 화면: 처음부터 맨 위 거래처의 이력 패널을 옆에 펼쳐 둠 (클릭 안 해도 보이게, 2026-11-30) */
@@ -14110,7 +14117,7 @@ function HomeSalesProgress({user,type}){
   const onSaved=(e,mode)=>{
     if(mode==='edit')setList(l=>(l||[]).map(x=>x.id===e.id?e:x));
     else if(mode==='delete')setList(l=>(l||[]).filter(x=>x.id!==e.id));
-    else{setList(l=>(l||[]).concat([e]));
+    else{setQ('');setList(l=>(l||[]).concat([e]));
       /* 보고 있는 상태 목록에 없는 항목에 글을 썼으면 전체로 돌려 방금 쓴 글이 보이게 */
       if(view!=='all'){const ng=salesGroup((list||[]).concat([e])).find(x=>x.key===salesCustKey(e));if(ng&&ng.status!==view)setView('all');}}
     setForm(null);
@@ -14126,10 +14133,10 @@ function HomeSalesProgress({user,type}){
   const td={padding:'11px 10px',borderBottom:'1px solid #F2EEEA',verticalAlign:'top'};
   const orangeBtn={background:'var(--p)',color:'#fff',border:'none',borderRadius:8,padding:'7px 13px',fontSize:12.5,fontWeight:700,cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap'};
   const rowEl=g=>{
-    const on=sel===g.key,l=g.note;
+    const on=sel===g.key,l=(qs.length&&!entHit(g.note)&&g.entries.find(e=>!salesIsSys(e)&&entHit(e)))||g.note;   /* 검색 중엔 검색어가 들어 있는 글을 보여줌 */
     return R('tr',{key:g.key,onClick:()=>open(g),onDoubleClick:()=>{open(g);editEntry(l);},
       onContextMenu:e=>bnfCtx(e,[...SALES_ST.filter(x=>x[0]!==g.status).map(x=>({l:salesStTo(x[0])+' 변경',ic:x[0]==='go'?'▶':x[0]==='hold'?'⏸':'✓',fn:()=>setStatus(g,x[0])})),'-',
-        {l:'최근 업데이트 수정',ic:'✏',fn:()=>{open(g);editEntry(l);}},
+        {l:'최근 업데이트 수정',ic:'✏',fn:()=>{open(g);editEntry(g.note);}},
         !showDone&&viewRows[0]&&viewRows[0].key!==g.key&&{l:'맨 위로',ic:'⤒',fn:()=>moveTop(g)}]),
       title:'더블클릭하면 최근 업데이트를 수정합니다 · 끌어서 순서 변경','aria-selected':on,
       draggable:!narrow&&!showDone,
@@ -14223,8 +14230,16 @@ function HomeSalesProgress({user,type}){
             style:{border:'1px solid '+(on?x[5]:'#E4DED8'),background:on?x[3]:'#fff',color:on?x[4]:'#5E554D',borderRadius:8,padding:narrow?'8px 10px':'6px 10px',fontSize:12.5,fontWeight:on?800:600,cursor:'pointer',fontFamily:'inherit',whiteSpace:'nowrap'}},x[1]+' '+x[2]);})),
       R('button',{onClick:()=>setForm({preset:null}),style:orangeBtn},'＋ 업데이트 작성')),
     list!==null&&!showDone&&R(SalesQuickAdd,{cfg,user,groups,onSaved,narrow}),
+    list!==null&&groups.length>0&&R('div',{style:{display:'flex',alignItems:'center',gap:8,margin:'0 0 8px'}},
+      R('div',{style:{position:'relative',flex:narrow?'1 1 auto':'0 1 360px',minWidth:0}},
+        R('input',{type:'text',value:q,onChange:e=>setQ(e.target.value),onKeyDown:e=>{if(e.key==='Escape')setQ('');},autoComplete:'off',enterKeyHint:'search',
+          placeholder:cfg.titleMode?'🔍 제목·내용·작성자 검색':'🔍 거래처·분류·내용 검색','aria-label':cfg.title+' 검색',
+          style:{width:'100%',boxSizing:'border-box',padding:narrow?'9px 34px 9px 12px':'7px 32px 7px 10px',fontSize:narrow?16:13,border:'1px solid '+(q?'#F2C3AC':'#E4DCD4'),borderRadius:8,fontFamily:'inherit',background:'#FAF8F6',color:'var(--t)'}}),
+        q&&R('button',{type:'button',onClick:()=>setQ(''),'aria-label':'검색어 지우기',style:{position:'absolute',right:2,top:0,bottom:0,width:30,border:'none',background:'none',fontSize:16,color:'#9A9088',cursor:'pointer',padding:0}},'×')),
+      qs.length>0&&R('span',{role:'status',style:{fontSize:12,color:'#857A70',whiteSpace:'nowrap'}},viewRows.length+'곳 찾음')),
     list===null?R('div',{style:{fontSize:12.5,color:'var(--tm)',padding:'10px 0'}},'불러오는 중…'):
     groups.length===0?R('div',{style:{fontSize:13,color:'var(--tm)',padding:'14px 0'}},cfg.empty):
+    viewRows.length===0&&qs.length?R('div',{style:{fontSize:13,color:'var(--tm)',padding:'14px 0'}},'‘'+q.trim()+'’ 검색 결과가 없습니다.'):
     viewRows.length===0?R('div',{style:{fontSize:13,color:'var(--tm)',padding:'14px 0'}},showDone?'완료 처리한 항목이 없습니다.':view==='hold'?'보류 중인 항목이 없습니다.':'진행 중인 항목이 없습니다. 완료된 항목은 ‘완료’에서 볼 수 있습니다.'):
     (panelOpen&&!narrow
       ?R('div',{style:{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,1.05fr)',gap:16,alignItems:'start'}},table,panel)
