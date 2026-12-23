@@ -14009,7 +14009,8 @@ function HomeSalesProgress({user,type}){
   /* 상태별 보기: 전체(진행중+보류) · 진행중 · 보류 · 완료. 완료는 따로 보관 (2026-11-30, 보류 추가 2026-12-14) */
   const[view,setView]=useState('all');
   const showDone=view==='done';
-  const activeRows=useMemo(()=>rows.filter(g=>g.status!=='done'),[rows]);
+  /* 보류는 정한 순서와 관계없이 항상 진행중 아래에 모은다 — 보류를 누르는 즉시 내려가고, 풀면 원래 자리로 (2026-12-23) */
+  const activeRows=useMemo(()=>rows.filter(g=>g.status==='go').concat(rows.filter(g=>g.status==='hold')),[rows]);
   const doneRows=useMemo(()=>groups.filter(g=>g.status==='done'),[groups]);
   /* 검색 (2026-12-18): 거래처·분류·내용·단계·작성자·다음 할 일. 띄어쓰기로 여러 단어. '전체'에서는 완료 항목까지 찾는다 */
   const[q,setQ]=useState('');
@@ -14064,9 +14065,10 @@ function HomeSalesProgress({user,type}){
     keys.unshift(g.key);
     setOrder(keys);
     try{const box=ev&&ev.currentTarget&&ev.currentTarget.closest('[data-salescroll]');if(box)box.scrollTo({top:0,behavior:'smooth'});}catch(x){}
-    try{const{error}=await sbClient.rpc('set_state_key',{k:ORDKEY,v:keys});if(error)throw error;bnfToast('['+g.cust+'] 맨 위로 올렸습니다');}
+    try{const{error}=await sbClient.rpc('set_state_key',{k:ORDKEY,v:keys});if(error)throw error;bnfToast('['+g.cust+'] '+(g.status==='hold'?'보류 묶음의 ':'')+'맨 위로 올렸습니다');}
     catch(e){try{bnfToast('순서를 저장하지 못했습니다: '+((e&&e.message)||e));}catch(x){}}
   };
+  const canTop=g=>{const f=viewRows.find(x=>x.status===g.status);return !showDone&&g.status!=='done'&&!!f&&f.key!==g.key;};   /* 이미 자기 상태 묶음의 맨 위면 ⤒ 숨김 */
   const open=g=>{if(sel!==g.key){setSel(g.key);setItemF('');}};
   /* 더블클릭 수정: 작성자 본인 또는 관리자만 */
   const canEdit=e=>{const r=(user&&user.role)||'';if(['superadmin','admin'].includes(r))return true;
@@ -14137,7 +14139,7 @@ function HomeSalesProgress({user,type}){
     return R('tr',{key:g.key,onClick:()=>open(g),onDoubleClick:()=>{open(g);editEntry(l);},
       onContextMenu:e=>bnfCtx(e,[...SALES_ST.filter(x=>x[0]!==g.status).map(x=>({l:salesStTo(x[0])+' 변경',ic:x[0]==='go'?'▶':x[0]==='hold'?'⏸':'✓',fn:()=>setStatus(g,x[0])})),'-',
         {l:'최근 업데이트 수정',ic:'✏',fn:()=>{open(g);editEntry(g.note);}},
-        !showDone&&viewRows[0]&&viewRows[0].key!==g.key&&{l:'맨 위로',ic:'⤒',fn:()=>moveTop(g)}]),
+        canTop(g)&&{l:'맨 위로',ic:'⤒',fn:()=>moveTop(g)}]),
       title:'더블클릭하면 최근 업데이트를 수정합니다 · 끌어서 순서 변경','aria-selected':on,
       draggable:!narrow&&!showDone,
       onDragStart:e=>{setDragK(g.key);try{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',g.key);}catch(x){}},
@@ -14162,7 +14164,7 @@ function HomeSalesProgress({user,type}){
       R('td',{style:{...td,width:62,textAlign:'right',whiteSpace:'nowrap'}},
         R('button',{onClick:e=>{e.stopPropagation();setSel(g.key);setItemF('');},'aria-label':g.cust+' 이력 '+g.entries.length+'건 보기',
           style:{border:'none',background:'none',padding:0,cursor:'pointer',fontFamily:'inherit',fontSize:12.5,fontWeight:700,color:on?'var(--p)':'#5E554D'}},g.entries.length+'건 ›'),
-        !showDone&&viewRows[0]&&viewRows[0].key!==g.key&&R('div',{style:{marginTop:6}},
+        canTop(g)&&R('div',{style:{marginTop:6}},
           R('button',{onClick:e=>{e.stopPropagation();moveTop(g,e);},onDoubleClick:e=>e.stopPropagation(),title:'이 항목을 목록 맨 위로 끌어올립니다','aria-label':g.cust+' 맨 위로 끌어올리기',
             style:{border:'1px solid #E4DCD4',background:'#fff',borderRadius:6,padding:'2px 7px',cursor:'pointer',fontFamily:'inherit',fontSize:11,fontWeight:700,color:'#7A6F66'}},'⤒ 위로'))));
   };
