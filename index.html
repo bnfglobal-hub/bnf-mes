@@ -22493,6 +22493,7 @@ const DEFAULT_NAV_SECTIONS=[
     {id:'ga_ledger',l:'거래처원장',ic:'📒'},
     {id:'ga_outnote',l:'출고증',ic:'🚚'},
     {id:'ga_export',l:'국가별 수출 규정',ic:'🌏'},
+    {id:'ga_gatelog',l:'차단기 출입 기록',ic:'🚗'},
   ]},
   {label:'🔗 바로가기',type:'quicklinks',items:[{id:'links',l:'바로가기',ic:'🔗'}]},
   {label:'⚙️ 관리자',type:'admin',adminOnly:true,items:[
@@ -22775,7 +22776,8 @@ function loadNavSections(){
             {id:'ga_ilgye',l:'일계표',ic:'🧾'},
             {id:'ga_ledger',l:'거래처원장',ic:'📒'},
             {id:'ga_outnote',l:'출고증',ic:'🚚'},
-            {id:'ga_export',l:'국가별 수출 규정',ic:'🌏'}]);
+            {id:'ga_export',l:'국가별 수출 규정',ic:'🌏'},
+            {id:'ga_gatelog',l:'차단기 출입 기록',ic:'🚗'}]);
           ensure({t:'admin',m:'관리자',label:'⚙️ 관리자'},[
             {id:'pcost',l:'제품별 원가 분석',ic:'🧮',top:true},
             {id:'webana',l:'홈페이지 방문 분석',ic:'🌐'},
@@ -22801,6 +22803,7 @@ const NAV_NEW_ITEMS=[
   {sec:{t:'dept_ga',m:'경영지원'},item:{id:'ga_ledger',l:'거래처원장',ic:'📒'}},
   {sec:{t:'dept_ga',m:'경영지원'},item:{id:'ga_outnote',l:'출고증',ic:'🚚'}},
   {sec:{t:'dept_ga',m:'경영지원'},item:{id:'ga_export',l:'국가별 수출 규정',ic:'🌏'}},
+  {sec:{t:'dept_ga',m:'경영지원'},item:{id:'ga_gatelog',l:'차단기 출입 기록',ic:'🚗'}},
   {sec:{t:'admin',m:'관리자'},item:{id:'webana',l:'홈페이지 방문 분석',ic:'🌐'}},
   {sec:{t:'admin',m:'관리자'},item:{id:'fixcost',l:'고정비',ic:'🏭'}},
   {sec:{t:'admin',m:'관리자'},item:{id:'pcost',l:'제품별 원가 분석',ic:'🧮'},top:true},
@@ -25053,6 +25056,116 @@ function gateNewTok(){const a=new Uint8Array(24);crypto.getRandomValues(a);retur
 function gateDist(a1,o1,a2,o2){const r=x=>x*Math.PI/180;const h=Math.sin(r(a2-a1)/2)**2+Math.cos(r(a1))*Math.cos(r(a2))*Math.sin(r(o2-o1)/2)**2;return Math.round(2*6371000*Math.asin(Math.sqrt(h)));}
 function gateTime(t){try{return new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});}catch(e){return '';}}
 function gateCopy(txt){try{navigator.clipboard.writeText(txt);alert('복사했습니다');}catch(e){prompt('복사하세요',txt);}}
+/* ═══ 경영지원부: 차단기 출입 기록 — 투넘버로 전화해 차단기를 연 기록 (2026-12-24) ═══
+   폰(MacroDroid) → 엣지함수 gate-call → 표 gate_calls(직원만 읽기, 3개월 지나면 매일 새벽 자동 삭제) */
+const GATE_CALL_URL=SB_URL+'/functions/v1/gate-call';
+const gcYmd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const gcAt=t=>{const d=new Date(t);return isNaN(d)?'':gcYmd(d)+' '+[d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');};
+function gcRange(mode){
+  const n=new Date(),a=new Date(n.getFullYear(),n.getMonth(),n.getDate());
+  if(mode==='week')a.setDate(a.getDate()-((a.getDay()+6)%7));
+  if(mode==='month')a.setDate(1);
+  return{from:gcYmd(a),to:gcYmd(n)};
+}
+function PageGaGateLog({user}){
+  const isAdmin=['superadmin','admin'].includes(user&&user.role);
+  const[mode,setMode]=useState('today');
+  const[rg,setRg]=useState(()=>gcRange('today'));
+  const[rows,setRows]=useState(null);
+  const[err,setErr]=useState('');
+  const[q,setQ]=useState('');
+  const[edit,setEdit]=useState(null);      /* {id,v} 메모 수정 중 */
+  const[busy,setBusy]=useState(false);
+  const[cfg,setCfg]=useState(null);        /* 폰 설정값(관리자) */
+  const seq=useRef(0);
+  const load=async()=>{
+    const my=++seq.current;
+    if(!rg.from||!rg.to){setErr('시작일과 종료일을 모두 고르세요.');setRows([]);return;}
+    if(rg.from>rg.to){setErr('시작일이 종료일보다 늦습니다.');setRows([]);return;}
+    try{
+      const a=new Date(rg.from+'T00:00:00'),b=new Date(rg.to+'T00:00:00');b.setDate(b.getDate()+1);
+      const out=[];
+      for(let i=0;;i+=1000){
+        const{data,error}=await sbClient.from('gate_calls').select('id,at,number,raw,name,method,memo,memo_by').gte('at',a.toISOString()).lt('at',b.toISOString()).order('id',{ascending:false}).range(i,i+999);
+        if(error)throw error;
+        out.push(...(data||[]));
+        if(!data||data.length<1000)break;
+      }
+      if(my!==seq.current)return;
+      setRows(out);setErr('');
+    }catch(e){if(my===seq.current)setErr('기록을 불러오지 못했습니다: '+((e&&e.message)||e));}
+  };
+  useEffect(()=>{setRows(null);load();},[rg.from,rg.to]);
+  useEffect(()=>{const t=setInterval(()=>{if(!document.hidden)load();},30000);return()=>clearInterval(t);},[rg.from,rg.to]);
+  const pick=m=>{setMode(m);if(m!=='custom')setRg(gcRange(m));};
+  const qd=q.replace(/\D/g,''),qt=q.trim().toLowerCase();
+  const list=(rows||[]).filter(r=>!qt||(qd&&/^[\d\s-]+$/.test(q.trim())?String(r.number).replace(/\D/g,'').includes(qd):(r.name+' '+r.memo+' '+r.number).toLowerCase().includes(qt)));
+  const saveMemo=async()=>{
+    if(!edit||busy)return;
+    setBusy(true);
+    const{error}=await sbClient.rpc('gate_call_memo',{p_id:edit.id,p_memo:edit.v.trim()});
+    setBusy(false);
+    if(error)return alert('메모를 저장하지 못했습니다: '+error.message);
+    const e=edit;setEdit(null);
+    setRows(l=>(l||[]).map(r=>r.id===e.id?{...r,memo:e.v.trim(),memo_by:(user&&user.name)||''}:r));
+  };
+  const excel=()=>exportXL([['날짜·시간','전화번호','이름','방식','메모','메모 작성자'],...list.map(r=>[gcAt(r.at),r.number||r.raw||'번호 없음',r.name,r.method,r.memo,r.memo?r.memo_by||'':''])],'차단기 출입 기록_'+rg.from+'_'+rg.to,'출입 기록');
+  const showCfg=async()=>{
+    if(cfg)return setCfg(null);
+    const{data,error}=await sbClient.rpc('gate_call_token');
+    if(error)return alert('설정값을 불러오지 못했습니다: '+error.message);
+    setCfg(data);
+  };
+  const cfgRow=(l,v,copy)=>R('div',{key:l,style:{display:'flex',gap:8,alignItems:'center',padding:'7px 0',borderTop:'1px solid var(--bd)',flexWrap:'wrap'}},
+    R('span',{style:{width:110,fontSize:12,fontWeight:700,flexShrink:0}},l),
+    R('code',{style:{flex:'1 1 180px',minWidth:0,fontSize:12,wordBreak:'break-all'}},v),
+    copy&&R('button',{className:'btn bw btn-sm',onClick:()=>gateCopy(v)},'복사'));
+  return R('div',{className:'pg fa'},
+    R('div',{className:'pg-hdr',style:{flexWrap:'wrap',gap:8}},
+      R('div',null,
+        R('div',{className:'pg-title'},'🚗 차단기 출입 기록'),
+        R('div',{style:{fontSize:11.5,color:'var(--tm)',marginTop:2}},'투넘버로 전화해 정문 차단기를 연 기록 · 3개월이 지나면 자동으로 삭제됩니다')),
+      R('div',{style:{display:'flex',gap:6,flexWrap:'wrap'}},
+        isAdmin&&R('button',{className:'btn bw',onClick:showCfg,'aria-expanded':!!cfg},'📱 폰 설정값'),
+        R('button',{className:'btn bw',onClick:load},'↻ 새로고침'),
+        R('button',{className:'btn bp',onClick:excel,disabled:!list.length},'엑셀 내려받기'))),
+    cfg&&R('div',{className:'card',style:{padding:'12px 14px',marginBottom:12,maxWidth:760}},
+      R('div',{style:{fontSize:13,fontWeight:800,marginBottom:6}},'MacroDroid HTTP 요청 설정값 (관리자만 보입니다)'),
+      cfgRow('요청 방식','POST'),
+      cfgRow('주소',GATE_CALL_URL,true),
+      cfgRow('헤더 이름','x-gate-token',true),
+      cfgRow('헤더 값(토큰)',cfg,true),
+      cfgRow('본문 형식','application/x-www-form-urlencoded',true),
+      cfgRow('본문','number=[call_number]&name=[call_name]',true),
+      R('div',{style:{fontSize:11.5,color:'var(--tm)',marginTop:6}},'토큰을 아는 사람은 기록을 넣을 수 있으니 다른 사람에게 보내지 마세요.')),
+    R('div',{style:{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',marginBottom:10}},
+      ...[['today','오늘'],['week','이번 주'],['month','이번 달'],['custom','직접']].map(([k,l])=>R('button',{key:k,className:'btn '+(mode===k?'bp':'bw'),'aria-pressed':mode===k,onClick:()=>pick(k)},l)),
+      mode==='custom'&&R('input',{type:'date',className:'inp','aria-label':'시작일',value:rg.from,onChange:e=>{const v=e.target.value;setRg(p=>({...p,from:v}));},style:{width:150}}),
+      mode==='custom'&&R('input',{type:'date',className:'inp','aria-label':'종료일',value:rg.to,onChange:e=>{const v=e.target.value;setRg(p=>({...p,to:v}));},style:{width:150}}),
+      R('input',{className:'inp',value:q,onChange:e=>setQ(e.target.value),placeholder:'번호·이름·메모 검색','aria-label':'번호·이름·메모 검색',style:{flex:'1 1 180px',maxWidth:280}}),
+      R('span',{style:{fontSize:13,fontWeight:800}},rows===null?'':qt?'검색 '+list.length+'건 / 기간 합계 '+rows.length+'건':'기간 합계 '+rows.length+'건')),
+    err&&R('div',{role:'alert',style:{color:'#B91C1C',fontSize:12.5,marginBottom:8}},err),
+    R('div',{className:'card',style:{padding:0,overflowX:'auto'}},
+      R('table',{style:{width:'100%',minWidth:680,borderCollapse:'collapse',fontSize:13}},
+        R('thead',null,R('tr',null,...['날짜·시간','전화번호','이름','방식','메모'].map(h=>R('th',{key:h,style:{textAlign:'left',padding:'9px 12px',borderBottom:'1px solid var(--bd)',whiteSpace:'nowrap'}},h)))),
+        R('tbody',null,
+          rows===null&&!err?R('tr',null,R('td',{colSpan:5,style:{padding:24,textAlign:'center',color:'var(--tm)'}},'불러오는 중...')):
+          !list.length&&!err?R('tr',null,R('td',{colSpan:5,style:{padding:24,textAlign:'center',color:'var(--tm)'}},qt?'검색 결과가 없습니다.':'이 기간에는 기록이 없습니다.')):null,
+          ...list.map(r=>R('tr',{key:r.id,style:{borderBottom:'1px solid var(--bd)'}},
+            R('td',{style:{padding:'8px 12px',whiteSpace:'nowrap',fontVariantNumeric:'tabular-nums'}},gcAt(r.at)),
+            R('td',{style:{padding:'8px 12px',whiteSpace:'nowrap',fontWeight:700},title:'받은 값: '+r.raw},r.number||r.raw||'번호 없음'),
+            R('td',{style:{padding:'8px 12px'}},r.name||'-'),
+            R('td',{style:{padding:'8px 12px',whiteSpace:'nowrap'}},r.method),
+            R('td',{style:{padding:'6px 12px',minWidth:220}},edit&&edit.id===r.id?
+              R('div',{style:{display:'flex',gap:4}},
+                R('input',{className:'inp',autoFocus:true,maxLength:200,value:edit.v,'aria-label':'메모',placeholder:'예: CJ대한통운',onChange:e=>setEdit({id:r.id,v:e.target.value}),
+                  onKeyDown:e=>{if(e.nativeEvent&&e.nativeEvent.isComposing)return;if(e.key==='Enter')saveMemo();if(e.key==='Escape')setEdit(null);},style:{flex:1,minWidth:0}}),
+                R('button',{className:'btn bp btn-sm',onClick:saveMemo,disabled:busy},'저장'),
+                R('button',{className:'btn bw btn-sm',onClick:()=>setEdit(null)},'취소')):
+              R('button',{onClick:()=>setEdit({id:r.id,v:r.memo||''}),title:r.memo&&r.memo_by?'작성: '+r.memo_by:'메모 적기',
+                style:{border:'none',background:'none',padding:'4px 0',font:'inherit',cursor:'pointer',textAlign:'left',color:r.memo?'var(--t)':'var(--tm)',width:'100%'}},r.memo||'＋ 메모'))))))));
+}
+
 function PageGate({user}){
   const isAdmin=['superadmin','admin'].includes(user&&user.role);
   const[tok,setTok]=useState(()=>{try{return localStorage.getItem(GATE_TOK_KEY)||'';}catch(e){return '';}});
@@ -26983,6 +27096,7 @@ const NAV_PAGES_INDEX=[
   {p:'ga_quote',title:'견적서',ic:'📝',keys:['견적','견적서','quote','invoice']},
   {p:'ga_ilgye',title:'일계표 작성',ic:'🧾',keys:['일계표','일계','이카운트','기업은행','증빙','지출결의']},
   {p:'ga_ledger',title:'거래처원장',ic:'📒',keys:['거래처원장','원장','거래처관리대장','세금계산서','계산서','월말','마감','매입원장','매출원장','마감장']},
+  {p:'ga_gatelog',title:'차단기 출입 기록',ic:'🚗',keys:['차단기','출입','출입기록','투넘버','주차','택배','납품기사']},
   {p:'ga_export',title:'국가별 수출 규정',ic:'🌏',keys:['수출','수출규정','국가별','통관','라벨','할랄','FDA','해관','검역','export']},
   {p:'ga_outnote',title:'출고증',ic:'🚚',keys:['출고증','출고','납품서','거래명세서','명세서','전표','가격없는','단가없는']},
   {p:'board',title:'게시판',ic:'💬',keys:['게시판','공지','board','notice']},
@@ -31659,6 +31773,7 @@ function App(){
     if(page==='ga_ledger')return R(PageGaLedger,{user});
     if(page==='ga_outnote')return R(PageGaOutNote,{user});
     if(page==='ga_export')return R(PageGaExport,{user});
+    if(page==='ga_gatelog')return R(PageGaGateLog,{user});
     if(page==='leave')return R(PageLeave,{user});
     if(page==='admin')return R(PageAdmin,{user});
     return R('div',{className:'pg'},R('div',{className:'empty'},R('div',{className:'empty-ic'},'🚧'),'준비 중'));
